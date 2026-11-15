@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --frame: #eef1f2;
+    --sheet: #ffffff;
+    --text: #141615;
+    --muted: #5d625f;
+    --faint: #6f7471;
+    --border: #e1e4e2;
+    --rule: #eef0ef;
+    --control: #cfd3d0;
+    --accent: #1b6c80;
+    --positive: #1e7b4f;
+    --negative: #c4242a;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-[#eef1f2] font-sans text-slate-900 antialiased;
+    font-feature-settings: 'ss01' 1;
+  }
+
+  * {
+    @apply border-slate-200;
+  }
+
+  ::selection {
+    @apply bg-accent-100 text-accent-900;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-slate-300;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+}
+
+@layer components {
+  .surface {
+    @apply rounded-lg border border-slate-200 bg-white;
+  }
+
+  .table-base {
+    @apply w-full border-collapse text-left text-[13px];
+    min-width: 0;
+  }
+
+  @media (min-width: 1024px) {
+    .table-base {
+      min-width: var(--table-min, 0px);
+    }
+  }
+
+  .table-base thead th {
+    @apply whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-[12px] font-normal text-slate-500;
+  }
+
+  .table-base tbody td {
+    @apply border-b border-slate-100 px-3 py-[13px] align-middle text-slate-700;
+  }
+
+  .table-base tbody tr:last-child td {
+    @apply border-b-0;
+  }
+
+  .field-label {
+    @apply mb-2 block text-[13px] font-medium text-slate-700;
+  }
+
+  .field-hint {
+    @apply mt-1.5 text-[12px] leading-relaxed text-slate-500;
+  }
+
+  .field-error {
+    @apply mt-1.5 text-[12px] font-medium text-rose-700;
+  }
+
+  .focus-ring {
+    @apply outline-none ring-offset-0 focus-visible:border-accent-500 focus-visible:ring-2 focus-visible:ring-accent-500/25;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

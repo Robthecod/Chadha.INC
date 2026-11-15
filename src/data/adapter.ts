@@ -1,0 +1,110 @@
+import type {
+  AdjustmentInput,
+  Buyer,
+  BuyerInput,
+  DashboardData,
+  DocumentRecord,
+  IdentifierSearchResult,
+  IdentifierType,
+  InventoryRow,
+  MovementFilter,
+  MovementRecord,
+  DemoDataSummary,
+  DemoRemovalResult,
+  ProductInput,
+  ProductRecord,
+  Supplier,
+  SupplierInput,
+  TransactionDetail,
+  TransactionFilter,
+  TransactionInput,
+  TransactionSummary,
+  UUID,
+  Warehouse,
+} from '@/types/domain';
+
+/**
+ * Every read and write the application performs goes through this interface.
+ * The UI is deliberately unaware of Supabase or localStorage.
+ *
+ * Invariants the implementations must uphold:
+ *  - A stock-changing call either applies all of its movements or none.
+ *  - Stock is never allowed to go negative (prototype rule).
+ *  - An outgoing movement always belongs to a transaction.
+ *  - Transaction references are unique.
+ */
+export interface DataAdapter {
+  readonly mode: 'local' | 'supabase';
+
+  init(): Promise<void>;
+
+  // Reference data -----------------------------------------------------------
+  listWarehouses(): Promise<Warehouse[]>;
+  listIdentifierTypes(): Promise<IdentifierType[]>;
+
+  // Catalogue ----------------------------------------------------------------
+  listProducts(): Promise<ProductRecord[]>;
+  getProduct(id: UUID): Promise<ProductRecord | null>;
+  /** Inserts or updates a product together with identifiers and supplier codes. */
+  saveProduct(input: ProductInput, id?: UUID): Promise<ProductRecord>;
+  /** Archives or restores a product without deleting its history. */
+  setProductActive(id: UUID, isActive: boolean): Promise<ProductRecord>;
+  /**
+   * Inserts a confirmed import batch atomically: either every product is
+   * written or none is. Duplicate rules are enforced again here.
+   */
+  importProducts(inputs: ProductInput[]): Promise<ProductRecord[]>;
+
+  // Partners -----------------------------------------------------------------
+  listSuppliers(): Promise<Supplier[]>;
+  saveSupplier(input: SupplierInput, id?: UUID): Promise<Supplier>;
+  listBuyers(): Promise<Buyer[]>;
+  saveBuyer(input: BuyerInput, id?: UUID): Promise<Buyer>;
+
+  // Inventory ----------------------------------------------------------------
+  listInventory(): Promise<InventoryRow[]>;
+  listMovements(filter?: MovementFilter): Promise<MovementRecord[]>;
+
+  // Transactions -------------------------------------------------------------
+  listTransactions(filter?: TransactionFilter): Promise<TransactionSummary[]>;
+  getTransaction(id: UUID): Promise<TransactionDetail | null>;
+  /** Creates a draft purchase/sale/transfer, or applies an adjustment. */
+  createTransaction(input: TransactionInput): Promise<TransactionDetail>;
+  /** Purchase: increases stock in the destination warehouse. */
+  receiveTransaction(id: UUID): Promise<TransactionDetail>;
+  /** Sale: decreases stock in the source warehouse, blocked if insufficient. */
+  dispatchTransaction(id: UUID): Promise<TransactionDetail>;
+  /** Transfer: atomic transfer_out + transfer_in pair. */
+  completeTransfer(id: UUID): Promise<TransactionDetail>;
+  cancelTransaction(id: UUID): Promise<TransactionDetail>;
+  /** Convenience path used by the inventory screen: atomic adjustment. */
+  createAdjustment(input: AdjustmentInput): Promise<TransactionDetail>;
+
+  // Documents ----------------------------------------------------------------
+  listDocuments(): Promise<DocumentRecord[]>;
+  uploadDocument(input: {
+    transactionId: UUID;
+    file: File;
+    notes?: string | null;
+  }): Promise<DocumentRecord>;
+  deleteDocument(id: UUID): Promise<void>;
+  /** Returns a short-lived signed URL (cloud) or a local object URL (demo). */
+  getDocumentUrl(id: UUID): Promise<string>;
+
+  // Search -------------------------------------------------------------------
+  /** Exact identifier search across product codes, identifiers, vendor codes. */
+  searchByIdentifier(query: string): Promise<IdentifierSearchResult>;
+  /** Transaction reference search, kept separate from identifier search. */
+  searchByReference(query: string): Promise<TransactionSummary[]>;
+
+  // Dashboard ----------------------------------------------------------------
+  getDashboard(): Promise<DashboardData>;
+
+  // Demonstration data -------------------------------------------------------
+  /** Counts fictional seed rows and any user records that block removal. */
+  getDemoSummary(): Promise<DemoDataSummary>;
+  /** Removes only rows explicitly marked as demo. Throws if user data blocks it. */
+  removeDemoData(): Promise<DemoRemovalResult>;
+  /** JSON backup of local data; cloud mode requires a server-side backup. */
+  exportBackup(): Promise<string>;
+}
