@@ -61,7 +61,7 @@ export function buildImportFields(types: IdentifierType[]): ImportField[] {
       key: 'lowStockThreshold',
       label: 'LOW STOCK THRESHOLD',
       group: 'sourcing',
-      hint: 'Optional. Blank defaults to 10.',
+      hint: 'Optional. Blank defaults to 0, which disables the low-stock alert.',
     },
   ];
 }
@@ -156,6 +156,8 @@ export interface ImportPreviewRow {
   sourceRow: number;
   input: ProductInput;
   embeddedPhoto: WorkbookImage | null;
+  /** Further images on the same row, kept as additional product pictures. */
+  additionalPhotos: WorkbookImage[];
   errors: string[];
   warnings: string[];
   status: 'ready' | 'blocked';
@@ -236,16 +238,39 @@ export function buildImportPreview(
 
     const photoColumn = mapping.photoUrl;
     const rowImages = (options.images ?? []).filter((image) => image.sourceRow === sourceRow);
-    const matchingImages =
-      photoColumn === null || photoColumn === undefined
-        ? rowImages
-        : rowImages.filter((image) => image.column === photoColumn);
-    let embeddedPhoto: WorkbookImage | null = matchingImages[0] ?? null;
+    let embeddedPhoto: WorkbookImage | null = null;
+    let additionalPhotos: WorkbookImage[] = [];
 
-    if (matchingImages.length > 1) {
-      warnings.push(
-        `Row has ${matchingImages.length} embedded images; using ${matchingImages[0].fileName}.`,
-      );
+    if (rowImages.length > 0) {
+      if (photoColumn === null || photoColumn === undefined) {
+        if (rowImages.length === 1) {
+          embeddedPhoto = rowImages[0];
+        } else {
+          // The association cannot be determined, so nothing is guessed.
+          warnings.push(
+            `Row has ${rowImages.length} embedded images but no PHOTO column is mapped. None were attached; map the column or add them on the product after import.`,
+          );
+        }
+      } else {
+        const inColumn = rowImages.filter((image) => image.column === photoColumn);
+        const elsewhere = rowImages.filter((image) => image.column !== photoColumn);
+
+        if (inColumn.length === 0) {
+          warnings.push(
+            `Row has ${rowImages.length} embedded image(s), but none sit in the mapped PHOTO column. None were attached; review this row after import.`,
+          );
+        } else {
+          embeddedPhoto = inColumn[0];
+          additionalPhotos = [...inColumn.slice(1), ...elsewhere];
+          if (additionalPhotos.length > 0) {
+            warnings.push(
+              `${additionalPhotos.length} extra image${
+                additionalPhotos.length === 1 ? '' : 's'
+              } kept as additional product pictures.`,
+            );
+          }
+        }
+      }
     }
 
     let photoUrl = read('photoUrl');
@@ -257,10 +282,9 @@ export function buildImportPreview(
       }
       photoUrl = '';
     }
-    if (photoUrl) embeddedPhoto = null;
 
     const thresholdRaw = read('lowStockThreshold');
-    const lowStockThreshold = thresholdRaw === '' ? 10 : Number(thresholdRaw);
+    const lowStockThreshold = thresholdRaw === '' ? 0 : Number(thresholdRaw);
 
     const input: ProductInput = {
       code,
@@ -343,6 +367,7 @@ export function buildImportPreview(
       sourceRow,
       input,
       embeddedPhoto,
+      additionalPhotos,
       errors,
       warnings,
       status: errors.length > 0 ? 'blocked' : 'ready',
@@ -354,6 +379,11 @@ export function buildImportPreview(
     readyCount: previewRows.filter((row) => row.status === 'ready').length,
     blockedCount: previewRows.filter((row) => row.status === 'blocked').length,
     warningCount: previewRows.reduce((sum, row) => sum + row.warnings.length, 0),
-    photoCount: previewRows.filter((row) => row.status === 'ready' && row.embeddedPhoto).length,
+    photoCount: previewRows
+      .filter((row) => row.status === 'ready')
+      .reduce(
+        (sum, row) => sum + (row.embeddedPhoto ? 1 : 0) + row.additionalPhotos.length,
+        0,
+      ),
   };
 }

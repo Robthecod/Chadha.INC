@@ -14,6 +14,18 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState, LoadingState, InlineError } from '@/components/ui/Layout';
 
+const dimensionUnitLabel = { in: 'in', cm: 'cm' } as const;
+const weightUnitLabel = { kg: 'kg', lb: 'lbs', t: 't' } as const;
+
+function formatMeasurements(product: ProductRecord): string {
+  const parts: string[] = [];
+  if (product.lengthValue !== null) parts.push(`L ${product.lengthValue}`);
+  if (product.breadthValue !== null) parts.push(`B ${product.breadthValue}`);
+  if (product.heightValue !== null) parts.push(`H ${product.heightValue}`);
+  if (parts.length === 0) return '—';
+  return `${parts.join(' × ')} ${dimensionUnitLabel[product.dimensionUnit]}`;
+}
+
 export function ProductDetailModal({
   product,
   onClose,
@@ -86,14 +98,41 @@ export function ProductDetailModal({
     >
       <div className="space-y-5">
         {product.photoUrl ? (
-          <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-            <a href={product.photoUrl} target="_blank" rel="noreferrer" title="Open full photo">
-              <img
-                src={product.photoUrl}
-                alt={product.descriptionEnglish}
-                className="max-h-[320px] w-full object-contain"
-              />
-            </a>
+          <div className="space-y-2">
+            <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+              <a href={product.photoUrl} target="_blank" rel="noreferrer" title="Open full photo">
+                <img
+                  src={product.photoUrl}
+                  alt={product.descriptionEnglish}
+                  className="max-h-[320px] w-full object-contain"
+                />
+              </a>
+            </div>
+            {product.images.length > 1 ? (
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {product.images.map((image) => (
+                  <a
+                    key={image.id}
+                    href={image.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={
+                      image.isMaster
+                        ? 'relative h-16 w-16 shrink-0 overflow-hidden rounded border border-accent-500 bg-slate-50'
+                        : 'relative h-16 w-16 shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-50'
+                    }
+                    title={image.isMaster ? 'Master image' : 'Open image'}
+                  >
+                    <img src={image.url} alt="" className="h-full w-full object-cover" />
+                    {image.isMaster ? (
+                      <span className="absolute bottom-0 left-0 right-0 bg-accent-700/85 py-0.5 text-center text-[11px] font-medium text-white">
+                        Master
+                      </span>
+                    ) : null}
+                  </a>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -110,6 +149,26 @@ export function ProductDetailModal({
             <p className="text-[13px] text-slate-500">Vendor</p>
             <p className="mt-0.5 text-[13px] font-medium text-slate-800">
               {product.vendor ?? '—'}
+            </p>
+          </div>
+          <div>
+            <p className="text-[13px] text-slate-500">Category</p>
+            <p className="mt-0.5 text-[13px] font-medium text-slate-800">
+              {product.category ?? '—'}
+            </p>
+          </div>
+          <div>
+            <p className="text-[13px] text-slate-500">Dimensions</p>
+            <p className="mt-0.5 text-[13px] font-medium text-slate-800">
+              {formatMeasurements(product)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[13px] text-slate-500">Weight</p>
+            <p className="mt-0.5 text-[13px] font-medium text-slate-800">
+              {product.weightValue === null
+                ? '—'
+                : `${product.weightValue} ${weightUnitLabel[product.weightUnit]}`}
             </p>
           </div>
           <div>

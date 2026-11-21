@@ -11,8 +11,15 @@ import type {
   MovementRecord,
   DemoDataSummary,
   DemoRemovalResult,
+  OrderMovementInput,
   ProductInput,
   ProductRecord,
+  PurchaseOrderDetail,
+  PurchaseOrderInput,
+  PurchaseOrderSummary,
+  SalesOrderDetail,
+  SalesOrderInput,
+  SalesOrderSummary,
   Supplier,
   SupplierInput,
   TransactionDetail,
@@ -60,6 +67,33 @@ export interface DataAdapter {
   saveSupplier(input: SupplierInput, id?: UUID): Promise<Supplier>;
   listBuyers(): Promise<Buyer[]>;
   saveBuyer(input: BuyerInput, id?: UUID): Promise<Buyer>;
+
+  // Sales orders ------------------------------------------------------------
+  listSalesOrders(): Promise<SalesOrderSummary[]>;
+  getSalesOrder(id: UUID): Promise<SalesOrderDetail | null>;
+  /** Creates or edits a draft/pending order. Confirmed orders are immutable. */
+  saveSalesOrder(input: SalesOrderInput, id?: UUID): Promise<SalesOrderDetail>;
+  /** Marks a draft as awaiting confirmation. No stock or transaction effect. */
+  submitSalesOrder(id: UUID): Promise<SalesOrderDetail>;
+  /**
+   * Confirms the order and creates its linked sale transaction in draft. No
+   * stock moves until a dispatch is recorded.
+   */
+  confirmSalesOrder(id: UUID): Promise<SalesOrderDetail>;
+  cancelSalesOrder(id: UUID): Promise<SalesOrderDetail>;
+  /** Records quantities that physically left the warehouse (partial allowed). */
+  dispatchSalesOrder(id: UUID, input: OrderMovementInput): Promise<SalesOrderDetail>;
+
+  // Purchase orders ---------------------------------------------------------
+  listPurchaseOrders(): Promise<PurchaseOrderSummary[]>;
+  getPurchaseOrder(id: UUID): Promise<PurchaseOrderDetail | null>;
+  savePurchaseOrder(input: PurchaseOrderInput, id?: UUID): Promise<PurchaseOrderDetail>;
+  submitPurchaseOrder(id: UUID): Promise<PurchaseOrderDetail>;
+  /** Marks the order as placed with the vendor. No stock effect. */
+  placePurchaseOrder(id: UUID): Promise<PurchaseOrderDetail>;
+  cancelPurchaseOrder(id: UUID): Promise<PurchaseOrderDetail>;
+  /** Records goods actually received; only these quantities increase stock. */
+  receivePurchaseOrder(id: UUID, input: OrderMovementInput): Promise<PurchaseOrderDetail>;
 
   // Inventory ----------------------------------------------------------------
   listInventory(): Promise<InventoryRow[]>;

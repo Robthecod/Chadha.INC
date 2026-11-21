@@ -55,7 +55,9 @@ export const transactionTypeLabel: Record<TransactionType, string> = {
 
 export const statusLabel: Record<TransactionStatus, string> = {
   draft: 'Draft',
+  partially_received: 'Partially received',
   received: 'Received',
+  partially_dispatched: 'Partially dispatched',
   dispatched: 'Dispatched',
   completed: 'Completed',
   cancelled: 'Cancelled',

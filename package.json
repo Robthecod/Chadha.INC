@@ -11,7 +11,11 @@
     "seed:sql": "tsx scripts/generate-seed-sql.ts",
     "verify": "tsx scripts/verify-acceptance.ts",
     "verify:sql": "tsx scripts/verify-supabase-sql.ts",
-    "verify:ui": "tsx scripts/verify-ui.ts"
+    "verify:ui": "tsx scripts/verify-ui.ts",
+    "desktop": "npm run build && electron .",
+    "desktop:build": "npm run icon && npm run prepare:seed && npm run build && electron-builder --win nsis portable",
+    "icon": "node scripts/make-icon.mjs",
+    "prepare:seed": "node scripts/prepare-seed.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.4",
@@ -32,11 +36,74 @@
     "@types/utif": "^3.0.6",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
     "playwright-core": "^1.65.0",
+    "png-to-ico": "^3.0.2",
     "postcss": "^8.4.49",
+    "rcedit": "^5.0.2",
     "tailwindcss": "^3.4.17",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3",
     "vite": "^6.0.3"
-  }
+  },
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "com.chadha.erp",
+    "productName": "Chadha INC ERP",
+    "copyright": "Chadha INC",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "dist",
+        "to": "app"
+      },
+      {
+        "from": "build/seed",
+        "to": "seed"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Chadha INC ERP",
+      "artifactName": "Chadha-INC-ERP-Setup-${version}.${ext}",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "Chadha-INC-ERP-Portable-${version}.${ext}"
+    },
+    "afterPack": "scripts/after-pack.cjs"
+  },
+  "author": "Chadha INC",
+  "description": "Chadha INC ERP — local inventory, orders and billing workspace"
 }

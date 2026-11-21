@@ -20,8 +20,12 @@ import { SearchPage } from '@/features/search/SearchPage';
 import { SuppliersPage } from '@/features/partners/SuppliersPage';
 import { BuyersPage } from '@/features/partners/BuyersPage';
 import { DocumentsPage } from '@/features/documents/DocumentsPage';
+import { OrdersPage } from '@/features/orders/OrdersPage';
+import { BillingPage } from '@/features/billing/BillingPage';
+import { CataloguePage } from '@/features/products/catalogue/CataloguePage';
 import { DataManagementPage } from '@/features/data/DataManagementPage';
 import { LoginPage, type SignInOutcome } from '@/features/auth/LoginPage';
+import { HeroSplash } from '@/features/splash/SplashClient';
 
 type InitState = { status: 'loading' } | { status: 'ready' } | { status: 'error'; message: string };
 
@@ -65,6 +69,7 @@ export default function App() {
   );
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<InitState>({ status: 'loading' });
+  const [splashDone, setSplashDone] = useState(false);
 
   // Restore the persisted Supabase session and keep it in sync with sign-in,
   // sign-out, token refresh and cross-tab auth changes.
@@ -224,25 +229,33 @@ export default function App() {
     <AppDataProvider db={adapter}>
       <ToastProvider>
         <HashRouter>
-          <AppShell
-            onSignOut={isSupabaseConfigured ? handleSignOut : undefined}
-            userEmail={session?.user.email ?? null}
-          >
-            <Routes>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/products" element={<ProductsPage />} />
-              <Route path="/inventory" element={<InventoryPage />} />
-              <Route path="/transactions" element={<TransactionsPage />} />
-              <Route path="/transactions/new" element={<NewTransactionPage />} />
-              <Route path="/transactions/:id" element={<TransactionDetailPage />} />
-              <Route path="/search" element={<SearchPage />} />
-              <Route path="/suppliers" element={<SuppliersPage />} />
-              <Route path="/buyers" element={<BuyersPage />} />
-              <Route path="/documents" element={<DocumentsPage />} />
-              <Route path="/data" element={<DataManagementPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </AppShell>
+          <HeroSplash onReady={() => setSplashDone(true)} />
+          {splashDone ? (
+            <AppShell
+              onSignOut={isSupabaseConfigured ? handleSignOut : undefined}
+              userEmail={session?.user.email ?? null}
+            >
+              <Routes>
+                <Route path="/" element={<DashboardPage />} />
+                <Route path="/products" element={<ProductsPage />} />
+                <Route path="/products/catalogue" element={<CataloguePage />} />
+                <Route path="/inventory" element={<InventoryPage />} />
+                <Route path="/transactions" element={<TransactionsPage />} />
+                <Route path="/sales" element={<TransactionsPage lockedType="sale" />} />
+                <Route path="/sales-orders" element={<OrdersPage kind="sales" />} />
+                <Route path="/purchase-orders" element={<OrdersPage kind="purchase" />} />
+                <Route path="/billing" element={<BillingPage />} />
+                <Route path="/transactions/new" element={<NewTransactionPage />} />
+                <Route path="/transactions/:id" element={<TransactionDetailPage />} />
+                <Route path="/search" element={<SearchPage />} />
+                <Route path="/suppliers" element={<SuppliersPage />} />
+                <Route path="/buyers" element={<BuyersPage />} />
+                <Route path="/documents" element={<DocumentsPage />} />
+                <Route path="/data" element={<DataManagementPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </AppShell>
+          ) : null}
         </HashRouter>
       </ToastProvider>
     </AppDataProvider>

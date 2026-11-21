@@ -23,7 +23,9 @@ export type TransactionType = 'purchase' | 'sale' | 'transfer' | 'adjustment';
  */
 export type TransactionStatus =
   | 'draft'
+  | 'partially_received'
   | 'received'
+  | 'partially_dispatched'
   | 'dispatched'
   | 'completed'
   | 'cancelled';
@@ -84,6 +86,19 @@ export interface Buyer {
   createdAt: string;
 }
 
+export type DimensionUnit = 'in' | 'cm';
+export type WeightUnit = 'kg' | 'lb' | 't';
+
+/** Optional physical measurements. Either all or none of the values may be set. */
+export interface ProductMeasurements {
+  length: number | null;
+  breadth: number | null;
+  height: number | null;
+  dimensionUnit: DimensionUnit;
+  weight: number | null;
+  weightUnit: WeightUnit;
+}
+
 export interface Product {
   id: UUID;
   code: string;
@@ -93,16 +108,34 @@ export interface Product {
   applicationBrand: string | null;
   applicationModel: string | null;
   remarks: string | null;
+  /** Mirror of the master image URL so existing display code keeps one source. */
   photoUrl: string | null;
+  category: string | null;
   unit: string;
   brand: string | null;
   /** VENDOR exactly as supplied in the source data; not a supplier link. */
   vendor: string | null;
   lowStockThreshold: number;
+  lengthValue: number | null;
+  breadthValue: number | null;
+  heightValue: number | null;
+  dimensionUnit: DimensionUnit;
+  weightValue: number | null;
+  weightUnit: WeightUnit;
   isActive: boolean;
   isDemo: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+/** One stored picture for a product. Exactly one image may be the master. */
+export interface ProductImage {
+  id: UUID;
+  productId: UUID;
+  url: string;
+  isMaster: boolean;
+  sortOrder: number;
+  createdAt: string;
 }
 
 export interface ProductIdentifierValue {
@@ -127,10 +160,11 @@ export interface WarehouseQuantity {
   quantity: number;
 }
 
-/** Product as read by the UI: identifiers, vendor codes and live stock. */
+/** Product as read by the UI: identifiers, images, vendor codes and live stock. */
 export interface ProductRecord extends Product {
   identifiers: ProductIdentifierValue[];
   suppliers: ProductSupplierLink[];
+  images: ProductImage[];
   stockByWarehouse: WarehouseQuantity[];
   totalStock: number;
 }
@@ -146,6 +180,12 @@ export interface ProductSupplierInput {
   isPreferred?: boolean;
 }
 
+export interface ProductImageInput {
+  url: string;
+  /** At most one entry may set this; the adapter rejects more than one. */
+  isMaster?: boolean;
+}
+
 export interface ProductInput {
   code: string;
   descriptionEnglish: string;
@@ -155,10 +195,19 @@ export interface ProductInput {
   applicationModel?: string | null;
   remarks?: string | null;
   photoUrl?: string | null;
+  category?: string | null;
   unit: string;
   brand?: string | null;
   vendor?: string | null;
   lowStockThreshold: number;
+  lengthValue?: number | null;
+  breadthValue?: number | null;
+  heightValue?: number | null;
+  dimensionUnit?: DimensionUnit;
+  weightValue?: number | null;
+  weightUnit?: WeightUnit;
+  /** Complete picture set; omitted means "leave images untouched". */
+  images?: ProductImageInput[];
   identifiers: ProductIdentifierInput[];
   suppliers: ProductSupplierInput[];
 }
@@ -253,6 +302,157 @@ export interface InventoryRow {
   byWarehouse: { warehouseId: UUID; quantity: number }[];
 }
 
+export type SalesOrderStatus =
+  | 'draft'
+  | 'pending_confirmation'
+  | 'confirmed'
+  | 'partially_dispatched'
+  | 'completed'
+  | 'cancelled';
+
+export type PurchaseOrderStatus =
+  | 'draft'
+  | 'pending_confirmation'
+  | 'ordered'
+  | 'partially_received'
+  | 'received'
+  | 'cancelled';
+
+export type OrderKind = 'sales_order' | 'purchase_order';
+
+/** A line as read by the UI, including how much has actually moved. */
+export interface OrderLineView {
+  id: UUID;
+  productId: UUID;
+  productCode: string;
+  description: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number | null;
+  processedQuantity: number;
+  outstandingQuantity: number;
+}
+
+export interface OrderEventView {
+  id: UUID;
+  action: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface SalesOrderSummary {
+  id: UUID;
+  reference: string;
+  buyerId: UUID;
+  buyerName: string;
+  orderDate: string;
+  expectedDispatchDate: string | null;
+  sourceWarehouseId: UUID | null;
+  sourceWarehouseCode: string | null;
+  status: SalesOrderStatus;
+  lineCount: number;
+  totalQuantity: number;
+  dispatchedQuantity: number;
+  outstandingQuantity: number;
+  transactionId: UUID | null;
+  transactionReference: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SalesOrderDetail extends SalesOrderSummary {
+  customerReference: string | null;
+  terms: string | null;
+  deliveryDetails: string | null;
+  notes: string | null;
+  lines: OrderLineView[];
+  history: OrderEventView[];
+}
+
+export interface PurchaseOrderSummary {
+  id: UUID;
+  reference: string;
+  supplierId: UUID;
+  supplierName: string;
+  orderDate: string;
+  expectedDeliveryDate: string | null;
+  destinationWarehouseId: UUID | null;
+  destinationWarehouseCode: string | null;
+  status: PurchaseOrderStatus;
+  lineCount: number;
+  totalQuantity: number;
+  receivedQuantity: number;
+  outstandingQuantity: number;
+  transactionId: UUID | null;
+  transactionReference: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PurchaseOrderDetail extends PurchaseOrderSummary {
+  terms: string | null;
+  notes: string | null;
+  lines: OrderLineView[];
+  history: OrderEventView[];
+}
+
+export interface OrderLineInput {
+  productId: UUID;
+  quantity: number;
+  unitPrice?: number | null;
+}
+
+export interface SalesOrderInput {
+  buyerId: UUID;
+  orderDate: string;
+  expectedDispatchDate?: string | null;
+  sourceWarehouseId?: UUID | null;
+  customerReference?: string | null;
+  terms?: string | null;
+  deliveryDetails?: string | null;
+  notes?: string | null;
+  items: OrderLineInput[];
+}
+
+export interface PurchaseOrderInput {
+  supplierId: UUID;
+  orderDate: string;
+  expectedDeliveryDate?: string | null;
+  destinationWarehouseId?: UUID | null;
+  terms?: string | null;
+  notes?: string | null;
+  items: OrderLineInput[];
+}
+
+/** Quantities that physically moved in this receipt / dispatch event. */
+export interface OrderMovementInput {
+  items: { productId: UUID; quantity: number }[];
+}
+
+export interface IncomingGoodsLine {
+  purchaseOrderId: UUID;
+  reference: string;
+  supplierName: string;
+  expectedDeliveryDate: string | null;
+  warehouseCode: string | null;
+  status: PurchaseOrderStatus;
+  lineCount: number;
+  outstandingQuantity: number;
+}
+
+export interface OutgoingGoodsLine {
+  salesOrderId: UUID;
+  reference: string;
+  buyerName: string;
+  expectedDispatchDate: string | null;
+  warehouseCode: string | null;
+  status: SalesOrderStatus;
+  lineCount: number;
+  outstandingQuantity: number;
+}
+
 export interface DashboardData {
   totalProducts: number;
   totalStock: number;
@@ -272,6 +472,25 @@ export interface DashboardData {
     total: number;
     threshold: number;
   }[];
+  incoming: {
+    totalQuantity: number;
+    orderCount: number;
+    lines: IncomingGoodsLine[];
+  };
+  outgoing: {
+    totalQuantity: number;
+    orderCount: number;
+    lines: OutgoingGoodsLine[];
+  };
+  pendingSalesOrders: number;
+  pendingPurchaseOrders: number;
+  recentlyConfirmedOrders: {
+    id: UUID;
+    kind: OrderKind;
+    reference: string;
+    partyName: string;
+    confirmedAt: string;
+  }[];
   recentTransactions: TransactionSummary[];
   recentMovements: MovementRecord[];
 }
@@ -282,6 +501,8 @@ export interface IdentifierMatch {
   descriptionEnglish: string;
   unit: string;
   brand: string | null;
+  /** Master image, shown in search results. */
+  photoUrl: string | null;
   matches: {
     source: IdentifierSource;
     typeKey: string;
@@ -333,6 +554,8 @@ export interface TransactionFilter {
   type?: TransactionType;
   status?: TransactionStatus;
   search?: string;
+  /** Product category: matches transactions containing a product in that category. */
+  category?: string;
   limit?: number;
 }
 

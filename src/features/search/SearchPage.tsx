@@ -307,14 +307,24 @@ export function SearchPage() {
                 {identifierMatches.map((product) => (
                   <li key={product.productId} className="px-4 py-3">
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="font-mono text-[13px] font-semibold text-slate-900">
-                          {product.code}
-                        </p>
-                        <p className="text-[13px] text-slate-700">{product.descriptionEnglish}</p>
-                        <p className="text-[13px] text-slate-500">
-                          {[product.brand, `Unit ${product.unit}`].filter(Boolean).join(' · ')}
-                        </p>
+                      <div className="flex min-w-0 items-start gap-3">
+                        {product.photoUrl ? (
+                          <img
+                            src={product.photoUrl}
+                            alt=""
+                            loading="lazy"
+                            className="h-11 w-11 shrink-0 rounded border border-slate-200 object-cover"
+                          />
+                        ) : null}
+                        <div className="min-w-0">
+                          <p className="font-mono text-[13px] font-semibold text-slate-900">
+                            {product.code}
+                          </p>
+                          <p className="text-[13px] text-slate-700">{product.descriptionEnglish}</p>
+                          <p className="text-[13px] text-slate-500">
+                            {[product.brand, `Unit ${product.unit}`].filter(Boolean).join(' · ')}
+                          </p>
+                        </div>
                       </div>
                       <Button
                         size="sm"

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import type { ProductRecord } from '@/types/domain';
 import { ArrowLeftRight, ChevronRight, Plus, Search, X } from 'lucide-react';
 import type { TransactionSummary, TransactionType } from '@/types/domain';
 import { useAppData } from '@/state/AppDataContext';
@@ -21,35 +22,81 @@ const typeTabs: { value: TransactionType | 'all'; label: string }[] = [
   { value: 'adjustment', label: 'Adjustments' },
 ];
 
-export function TransactionsPage() {
+export function TransactionsPage({ lockedType }: { lockedType?: TransactionType } = {}) {
   const { db } = useAppData();
   const navigate = useNavigate();
-  const { data, loading, error, reload } = useAsync(
-    () => db.listTransactions({ limit: 500 }),
-    [],
-  );
+  const { data, loading, error, reload } = useAsync(async () => {
+    const [transactions, products] = await Promise.all([
+      db.listTransactions({ limit: 500 }),
+      db.listProducts(),
+    ]);
+    return { transactions, products };
+  }, []);
 
-  const [type, setType] = useState<TransactionType | 'all'>('all');
+  const [type, setType] = useState<TransactionType | 'all'>(lockedType ?? 'all');
   const [status, setStatus] = useState('');
+  const [category, setCategory] = useState('');
   const [search, setSearch] = useState('');
+
+  const products = (data?.products ?? []) as ProductRecord[];
+
+  const categories = useMemo(
+    () =>
+      Array.from(
+        new Set(products.map((product) => product.category).filter(Boolean) as string[]),
+      ).sort(),
+    [products],
+  );
 
   const rows = useMemo(() => {
     const query = normalizeCode(search);
-    return (data ?? []).filter((row) => {
+    const productByCode = new Map(
+      products.map((product) => [normalizeCode(product.code), product]),
+    );
+    const categoryCodes = category
+      ? new Set(
+          products
+            .filter((product) => product.category === category)
+            .map((product) => normalizeCode(product.code)),
+        )
+      : null;
+
+    const identifierProductIds = new Set<string>();
+    for (const product of products) {
+      const values = [
+        ...product.identifiers.map((identifier) => identifier.value),
+        ...product.suppliers.map((link) => link.supplierPartNo),
+      ];
+      if (values.some((value) => normalizeCode(value).replace(/[\s-]/g, '').includes(query))) {
+        if (query.length > 0) identifierProductIds.add(product.id);
+      }
+    }
+
+    return (data?.transactions ?? []).filter((row) => {
       if (type !== 'all' && row.type !== type) return false;
       if (status && row.status !== status) return false;
+
+      if (categoryCodes) {
+        const inCategory = row.lines.some((line) =>
+          categoryCodes.has(normalizeCode(line.productCode)),
+        );
+        if (!inCategory) return false;
+      }
+
       if (!query) return true;
+
       return (
         normalizeCode(row.reference).includes(query) ||
         normalizeCode(row.partyName ?? '').includes(query) ||
-        row.lines.some(
-          (line) =>
-            normalizeCode(line.productCode).includes(query) ||
-            normalizeCode(line.description).includes(query),
-        )
+        row.lines.some((line) => {
+          if (normalizeCode(line.productCode).includes(query)) return true;
+          if (normalizeCode(line.description).includes(query)) return true;
+          const product = productByCode.get(normalizeCode(line.productCode));
+          return product ? identifierProductIds.has(product.id) : false;
+        })
       );
     });
-  }, [data, type, status, search]);
+  }, [data, products, type, status, category, search]);
 
   const columns: Column<TransactionSummary>[] = [
     {
@@ -127,14 +174,18 @@ export function TransactionsPage() {
     },
   ];
 
-  const activeFilters = Boolean(search || status || type !== 'all');
+  const activeFilters = Boolean(search || status || category || type !== (lockedType ?? 'all'));
+  const title = lockedType === 'sale' ? 'Sales' : 'Transactions';
 
   return (
     <div>
       <PageHeader
-        eyebrow="Trading"
-        title="Transactions"
-        description="Purchase orders, sales, warehouse transfers and stock adjustments. Drafts do not affect stock until the stock event is recorded."
+        title={title}
+        description={
+          lockedType === 'sale'
+            ? 'Sales transactions only. Drafts have no stock effect until a dispatch is recorded.'
+            : 'Purchases, sales, warehouse transfers and stock adjustments. Drafts do not affect stock until the stock event is recorded.'
+        }
         actions={
           <Button
             variant="primary"
@@ -153,6 +204,7 @@ export function TransactionsPage() {
       ) : null}
 
       <Card padded={false}>
+        {!lockedType ? (
         <div className="flex flex-wrap items-center gap-1 border-b border-slate-200 px-3 pt-3">
           {typeTabs.map((tab) => (
             <button
@@ -170,6 +222,7 @@ export function TransactionsPage() {
             </button>
           ))}
         </div>
+        ) : null}
 
         <div className="flex flex-col gap-2 border-b border-slate-200 p-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative flex-1 sm:max-w-sm">
@@ -196,13 +249,27 @@ export function TransactionsPage() {
               <option value="completed">Completed</option>
               <option value="cancelled">Cancelled</option>
             </Select>
+            <Select
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              aria-label="Filter by product category"
+              className="w-full sm:w-[180px]"
+            >
+              <option value="">All categories</option>
+              {categories.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </Select>
             {activeFilters ? (
               <Button
                 variant="ghost"
                 onClick={() => {
                   setSearch('');
                   setStatus('');
-                  setType('all');
+                  setCategory('');
+                  setType(lockedType ?? 'all');
                 }}
                 icon={<X className="h-3.5 w-3.5" />}
               >
@@ -245,7 +312,8 @@ export function TransactionsPage() {
                         onClick={() => {
                           setSearch('');
                           setStatus('');
-                          setType('all');
+                          setCategory('');
+                          setType(lockedType ?? 'all');
                         }}
                       >
                         Clear filters

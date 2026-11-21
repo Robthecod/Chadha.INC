@@ -109,6 +109,10 @@ or paste the files from `supabase/migrations/` into the SQL editor in order:
 4. `20261102000000_operational_data.sql` — `vendor` / `is_demo` columns,
    product archiving, atomic Excel-batch import and demo summary/removal
    functions.
+5. `20261103000000_orders_and_catalogue.sql` — product category, dimensions and
+   weight, `product_images` with a master-image trigger, sales/purchase orders
+   and their partial receipt/dispatch functions, separator-insensitive search
+   and the new RLS grants. The low-stock default changes from 10 to 0 here.
 
 `supabase/seed.sql` is generated from the same dataset as the local demo. Run it
 after the migrations, or let `supabase db reset` do it automatically.
@@ -195,10 +199,14 @@ Do not treat the prototype's authorisation model as production-ready.
 | --- | --- |
 | `warehouses` | Physical locations (two seeded) |
 | `identifier_types` | Flexible identifier vocabulary: OE, STGP, SSP, IBR, CML, MAN, ACS, AMS, CYM, MISC, barcode |
-| `products` | Stable internal id, internal `code`, descriptions, unit, brand, vendor, application, threshold, archive and demo flags |
+| `products` | Stable internal id, internal `code`, descriptions, category, unit, brand, vendor, application, dimensions, weight, threshold, archive and demo flags |
 | `product_identifiers` | One row per identifier value; unique per type across the catalogue |
+| `product_images` | Every picture for a product; at most one row per product is the master, which drives `products.photo_url` |
 | `suppliers` / `buyers` | Partner records with contact, country, address, notes |
 | `product_suppliers` | Many-to-many link carrying each vendor's own part number |
+| `sales_orders` / `sales_order_items` | Customer orders with agreed quantities, prices and terms; transition to transactions |
+| `purchase_orders` / `purchase_order_items` | Vendor orders with negotiated quantities and expected delivery; partial receipts tracked per line |
+| `order_events` | Append-only order history (created, edited, submitted, confirmed, ordered, dispatched, received, cancelled) |
 | `transactions` | Header: reference, type, status, date, party, warehouses, notes |
 | `transaction_items` | Line items: one product per transaction, quantity |
 | `inventory_movements` | Append-only ledger: product, warehouse, type, signed delta, transaction, note, timestamp |
@@ -218,6 +226,10 @@ document links.
 ```
 products 1 ── * product_identifiers * ── 1 identifier_types
 products 1 ── * product_suppliers   * ── 1 suppliers
+products 1 ── * product_images
+sales_orders 1 ── * sales_order_items * ── 1 products
+purchase_orders 1 ── * purchase_order_items * ── 1 products
+sales_orders / purchase_orders 1 ── 0..1 transactions
 transactions 1 ── * transaction_items * ── 1 products
 transactions 1 ── * inventory_movements
 transactions 1 ── * documents
@@ -259,6 +271,12 @@ transaction:
 | `cancel_transaction(id)` | Drafts only; never touches stock |
 | `apply_stock_movement(...)` | Internal only; locks the product row and writes ledger + balance |
 | `list_inventory_movements(...)` | Joined movement history with a SQL window-function running balance |
+| `save_sales_order(...)` / `save_purchase_order(...)` | Create or edit a draft/pending order; no stock effect |
+| `confirm_sales_order(id)` | Confirms the order and creates its linked sale transaction as a draft |
+| `dispatch_sales_order(id, items)` | Posts issue movements for the sent quantities, keeps the rest outstanding |
+| `place_purchase_order(id)` | Records the order with the vendor and creates its linked draft purchase transaction |
+| `receive_purchase_order(id, items)` | Posts receipt movements for the arrived quantities; only these increase stock |
+| `cancel_sales_order` / `cancel_purchase_order` | Cancels only when no stock has moved on the linked transaction |
 
 The local adapter mirrors this by applying each operation to a deep clone and
 persisting only if every rule passes.
@@ -276,6 +294,26 @@ Creating a purchase or sale has **no stock effect**. The stock event is an
 explicit action on the transaction, so order confirmation, partial receipts,
 dispatch notes and returns can be inserted later without changing the ledger.
 
+### 6.5.1 Sales and purchase orders
+
+Orders are deliberately separate records from transactions:
+
+- **Sales order** — draft → pending confirmation → confirmed → partially
+  dispatched → completed (or cancelled). Confirming creates the linked sale
+  transaction in `draft`. A dispatch posts issue movements for the quantities
+  actually sent and sets the transaction to `partially_dispatched` or
+  `dispatched`.
+- **Purchase order** — draft → pending confirmation → ordered → partially
+  received → received (or cancelled). Placing creates the linked purchase
+  transaction in `draft`. A goods receipt posts receipt movements into the
+  destination warehouse and sets the transaction to `partially_received` or
+  `received`.
+
+Per-line `processed_quantity` holds what actually moved, so outstanding
+quantities are always `quantity - processed_quantity`. Confirmation is idempotent
+in practice: a second call is rejected rather than creating a duplicate
+transaction. Every transition is written to `order_events` and `audit_logs`.
+
 ### 6.6 Transaction references
 
 Generated inside the database from `transaction_counters` using an atomic
@@ -285,8 +323,10 @@ records.
 
 ### 6.7 Universal identifier search
 
-`search_identifiers(query)` performs an exact, case-insensitive, whitespace-
-trimmed match across three sources:
+`search_identifiers(query)` performs an exact, case-insensitive match that
+ignores spaces, hyphens and separators (`OE-12345`, `OE12345` and `OE 12345` are
+the same key). Stored values are never changed. It carries `normalize_search()`
+and mirrors the client's `normalizeSearch()`. Matching covers three sources:
 
 1. the product's internal `code`,
 2. every `product_identifiers` value (all identifier types),
@@ -464,7 +504,7 @@ npm run verify:ui     # browser smoke test (needs `npm run dev` running)
 
 ### What the scripts cover
 
-- `verify` (21 checks): seed counts and ledger consistency, identifier search
+- `verify` (28 checks): seed counts and ledger consistency, identifier search
   from internal code / OE / vendor codes, duplicate identifier rejection,
   two suppliers with distinct codes, receipt +100, transfer ±20, dispatch −30,
   newest-first search, reference search separation, document upload and read
@@ -472,7 +512,7 @@ npm run verify:ui     # browser smoke test (needs `npm run dev` running)
   adjustment, persistence across a new adapter instance, unique references,
   atomic product import with vendor/unit preservation, archive/restore, and
   demo removal that keeps user products.
-- `verify:sql` (23 checks): applies the real migrations and generated seed to
+- `verify:sql` (27 checks): applies the real migrations and generated seed to
   an in-process PostgreSQL (PGlite), then repeats the receipt, transfer,
   dispatch, over-dispatch rollback, adjustment, duplicate constraints
   (including whitespace variants of codes and identifiers), identifier search,
@@ -527,16 +567,29 @@ npm run verify:ui     # browser smoke test (needs `npm run dev` running)
 
 ## 11. Completed features
 
-- Catalogue CRUD with English/Spanish/French descriptions, brand, vendor,
-  application, unit, photo URL or JPG/PNG/WebP upload, remarks and configurable
-  low-stock threshold. Uploads are resized to 1600px JPEG and shown in the
-  product list and detail view.
+- Catalogue CRUD with English/Spanish/French descriptions, category, brand,
+  vendor, application, optional dimensions (in/cm) and weight (kg/lbs/t), unit,
+  remarks and a configurable low-stock threshold that defaults to 0 (disabled).
 - Excel product import with editable column mapping, row validation, duplicate
   blocking, an atomic product write and embedded row images converted to JPEG.
   TIFF images (including the supplied product workbook) are supported.
+- Multiple images per product with exactly one master; the master drives the
+  product list, detail gallery, search results and PDF export. Uploads are
+  resized to a 1600px JPEG and can also be attached by URL.
 - Product archive/restore that keeps history, plus an archived-product filter.
 - Explicit demo markers, a record-level demo summary, local/cloud backup gates
   and safe demo-only removal.
+- Sales Orders: draft → pending → confirmed → partially dispatched → completed,
+  with a linked transaction, traced dispatch quantities and an event history.
+- Purchase Orders: draft → pending → ordered → partially received → received,
+  with negotiated terms, partial receipts and warehouse-level stock increases.
+- Dashboard built around expected incoming and outgoing quantities, separated
+  from actual stock on hand, with recently confirmed orders and pending counts.
+- Customisable catalogue PDF export: product selection (including select-all
+  matching the current search), per-field chooser, product-card preview and
+  browser print/PDF output.
+- Transactions category filter (product category) replacing the previous vendor
+  filter; identifier search ignores hyphens, spaces and case.
 - Flexible identifier model with exact labels and per-type uniqueness.
 - Many-to-many supplier links with vendor-specific part numbers and a preferred
   supplier flag.
@@ -607,10 +660,11 @@ npm run verify:ui     # browser smoke test (needs `npm run dev` running)
   state to an unencrypted `data/local-state.json` for one user, with no
   concurrency control or remote backup. Document blobs remain in browser
   `localStorage` and are capped at 1.5 MB each, so clearing site data removes
-  attachments even though catalogue rows are kept. Product photo uploads use
+  attachments even though catalogue rows are kept. Product image uploads use
   `data/product-photos/` through the dev/preview server; the JSON backup does
-  not contain those image files, and a static-only deployment has no upload
-  endpoint. It is deliberately labelled in the UI.
+  not contain those files, and a static or hosted deployment has no upload
+  endpoint. Attach images by URL there, or add a Supabase Storage uploader.
+  It is deliberately labelled in the UI.
 - **Supabase Auth is implemented but not exercised against a live project here.**
   Sign-in, session restore, refresh and sign-out need a real project check. There
   is no sign-up, invite or password-reset UI. `created_by` / `uploaded_by` /
@@ -624,13 +678,16 @@ npm run verify:ui     # browser smoke test (needs `npm run dev` running)
   separate transaction or stock-entry step. Transaction pricing and reversal
   workflows remain unimplemented.
 - **No reversal workflow.** Received purchases and dispatched sales cannot be
-  cancelled or reversed in the prototype; only drafts can be cancelled. Returns,
-  credit notes and partial receipts are future work.
-- **No accounting, tax, pricing, Tally, payroll, shipping or export
-  documentation.** Those are explicitly out of scope. There are no monetary
-  fields on line items.
+  cancelled or reversed; only drafts can be cancelled. Returns, credit notes
+  and corrections are future work. Partial receipts and partial dispatches are
+  supported through purchase/sales orders.
+- **No accounting, tax, Tally, payroll, shipping or export documentation.**
+  Billing is a navigation placeholder only. Order lines can carry an agreed
+  unit price, but transactions themselves still have no monetary fields and no
+  invoice document is generated by the ERP.
 - **No batch, manufacturing-date or expiry tracking**, as required.
-- **Exact identifier search only.** No partial/fuzzy search, date filters or
+- **Exact identifier search only** (separator- and case-insensitive). No
+  partial/fuzzy search, date filters or
   advanced query builder yet.
 - **Client-side list limits** (200–500 rows) instead of server-side pagination.
 - **Sample documents are placeholders** with no file behind them; they are
@@ -688,3 +745,51 @@ npm run verify:ui     # browser smoke test (needs `npm run dev` running)
 | `npm run verify:ui` | Browser smoke test against a running dev server |
 | `LOCAL_DATA_FILE=...` | Optional dev-server override for the local workspace file path |
 | `LOCAL_PHOTO_DIR=...` | Optional dev-server override for the uploaded product photo folder |
+| `npm run desktop` | Run the app as a desktop window against the current build |
+| `npm run desktop:build` | Build `release/Chadha-INC-ERP-Setup-<version>.exe` and the portable exe |
+| `npm run icon` | Regenerate `build/icon.ico` + `build/icon.png` from `logo.png` |
+| `npm run prepare:seed` | Stage `data/local-state.json` + photos as the desktop app's first-run workspace |
+
+## 14. Desktop app (.exe) and working from another device
+
+The same app ships as a Windows desktop application. `npm run desktop:build`
+produces two files in `release/`:
+
+| File | Use |
+| --- | --- |
+| `Chadha-INC-ERP-Setup-0.1.0.exe` | Installer — Start-menu and desktop shortcuts |
+| `Chadha-INC-ERP-Portable-0.1.0.exe` | Single file, no install |
+
+**How it runs.** Electron starts a small HTTP server on port `4317` (falling back
+to `4318`, `4319`, … if that is taken), bound to `0.0.0.0`, and opens a window
+pointed at it. The server serves the built app and the same
+`/__local-data/*` endpoints the dev server provides, so there is one shared
+workspace file rather than per-browser storage.
+
+**Where the data lives.** `%APPDATA%\chadha-inc-erp\workspace\` —
+`local-state.json` plus `product-photos\`. It is separate from the repo's
+`data/` folder, so installing, updating or moving the app never touches it.
+
+**First launch carries the catalogue over.** `npm run desktop:build` stages the
+current `data/local-state.json` and `data/product-photos/` into the build, and
+the app copies them into its workspace the first time it starts. After that a
+marker file (`.seeded-from-bundle`) stops it happening again, so a workspace you
+later reset stays reset. To move data across after the first launch, copy
+`data/local-state.json` into that folder while the app is closed.
+
+**Using it from a MacBook on the same Wi-Fi.** Open the **Workspace** menu and
+choose *Copy address for other devices* (it looks like
+`http://192.168.1.24:4317/`), then open that URL in the MacBook's browser. Both
+devices read and write the same workspace, because the state lives on the
+Windows machine, not in the browser.
+
+Notes:
+
+- The Windows PC must be on and the app must be running; closing it stops the
+  server.
+- The first launch may raise a Windows Firewall prompt — allow access on
+  **Private** networks, otherwise the MacBook cannot connect.
+- Both machines must be on the same network, and client isolation on guest
+  Wi-Fi will block it.
+- There is no login on the LAN address, so only use it on a network you trust.
+- Set `ERP_PORT` to fix a different port.

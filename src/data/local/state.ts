@@ -1,13 +1,17 @@
 import { BusinessError } from '@/lib/errors';
-import { buildReference, referencePrefix } from '@/lib/references';
+import { buildOrderReference, buildReference, referencePrefix } from '@/lib/references';
 import type {
   Buyer,
+  DimensionUnit,
   IdentifierType,
   MovementType,
+  PurchaseOrderStatus,
+  SalesOrderStatus,
   Supplier,
   TransactionStatus,
   TransactionType,
   Warehouse,
+  WeightUnit,
 } from '@/types/domain';
 
 /**
@@ -25,14 +29,82 @@ export interface LocalProduct {
   applicationModel: string | null;
   remarks: string | null;
   photoUrl: string | null;
+  category: string | null;
   unit: string;
   brand: string | null;
   vendor: string | null;
   lowStockThreshold: number;
+  lengthValue: number | null;
+  breadthValue: number | null;
+  heightValue: number | null;
+  dimensionUnit: DimensionUnit;
+  weightValue: number | null;
+  weightUnit: WeightUnit;
   isActive: boolean;
   isDemo: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface LocalProductImage {
+  id: string;
+  productId: string;
+  url: string;
+  isMaster: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface LocalSalesOrder {
+  id: string;
+  reference: string;
+  buyerId: string;
+  orderDate: string;
+  expectedDispatchDate: string | null;
+  sourceWarehouseId: string | null;
+  customerReference: string | null;
+  terms: string | null;
+  deliveryDetails: string | null;
+  notes: string | null;
+  status: SalesOrderStatus;
+  transactionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LocalPurchaseOrder {
+  id: string;
+  reference: string;
+  supplierId: string;
+  orderDate: string;
+  expectedDeliveryDate: string | null;
+  destinationWarehouseId: string | null;
+  terms: string | null;
+  notes: string | null;
+  status: PurchaseOrderStatus;
+  transactionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LocalOrderLine {
+  id: string;
+  orderId: string;
+  productId: string;
+  quantity: number;
+  unitPrice: number | null;
+  processedQuantity: number;
+}
+
+export interface LocalOrderEvent {
+  id: string;
+  orderKind: 'sales_order' | 'purchase_order';
+  orderId: string;
+  action: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  note: string | null;
+  createdAt: string;
 }
 
 export interface LocalProductIdentifier {
@@ -119,9 +191,15 @@ export interface LocalState {
   identifierTypes: IdentifierType[];
   products: LocalProduct[];
   productIdentifiers: LocalProductIdentifier[];
+  productImages: LocalProductImage[];
   productSuppliers: LocalProductSupplier[];
   suppliers: Supplier[];
   buyers: Buyer[];
+  salesOrders: LocalSalesOrder[];
+  salesOrderLines: LocalOrderLine[];
+  purchaseOrders: LocalPurchaseOrder[];
+  purchaseOrderLines: LocalOrderLine[];
+  orderEvents: LocalOrderEvent[];
   transactions: LocalTransaction[];
   transactionItems: LocalTransactionItem[];
   movements: LocalMovement[];
@@ -140,9 +218,15 @@ export function emptyState(): LocalState {
     identifierTypes: [],
     products: [],
     productIdentifiers: [],
+    productImages: [],
     productSuppliers: [],
     suppliers: [],
     buyers: [],
+    salesOrders: [],
+    salesOrderLines: [],
+    purchaseOrders: [],
+    purchaseOrderLines: [],
+    orderEvents: [],
     transactions: [],
     transactionItems: [],
     movements: [],
@@ -214,6 +298,28 @@ export function nextReference(state: LocalState, type: TransactionType, transact
 
   state.counters.push({ prefix, year, lastValue: highestExisting + 1 });
   return buildReference(type, year, highestExisting + 1);
+}
+
+export function nextOrderReference(
+  state: LocalState,
+  kind: 'sales_order' | 'purchase_order',
+  orderDate: string,
+): string {
+  const prefix = kind === 'sales_order' ? 'SO' : 'PO';
+  const year = Number(orderDate.slice(0, 4));
+  const counter = state.counters.find((c) => c.prefix === prefix && c.year === year);
+
+  if (counter) {
+    counter.lastValue += 1;
+    return buildOrderReference(kind, year, counter.lastValue);
+  }
+
+  const existing = [...state.salesOrders, ...state.purchaseOrders]
+    .filter((order) => order.reference.startsWith(`${prefix}-${year}-`))
+    .reduce((max, order) => Math.max(max, Number(order.reference.split('-')[2] ?? 0)), 0);
+
+  state.counters.push({ prefix, year, lastValue: existing + 1 });
+  return buildOrderReference(kind, year, existing + 1);
 }
 
 export function recordAudit(

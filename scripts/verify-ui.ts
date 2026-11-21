@@ -60,8 +60,9 @@ async function main(): Promise<void> {
     const body = page.locator('body');
     const text = (await body.innerText()).toUpperCase();
     assert(text.includes('LOCAL WORKSPACE'), 'Local workspace is not labelled');
-    assert(text.includes('TOTAL STOCK'), 'Total stock card missing');
-    assert(text.includes('ACM-BRK-0101') || text.includes('RECENT STOCK MOVEMENTS'), 'Dashboard data missing');
+    assert(text.includes('STOCK ON HAND'), 'Stock on hand card missing');
+    assert(text.includes('INCOMING') && text.includes('OUTGOING'), 'Expected goods sections missing');
+    assert(text.includes('ACM-BRK-0101') || text.includes('RECENTLY RECORDED TRANSACTIONS'), 'Dashboard data missing');
     const content = await body.innerText();
     assert(/2,647/.test(content), `Expected seeded total stock 2,647, saw: ${content.slice(0, 600)}`);
     assert(
@@ -75,6 +76,10 @@ async function main(): Promise<void> {
       'Products',
       'Inventory',
       'Transactions',
+      'Sales',
+      'Sales Orders',
+      'Purchase Orders',
+      'Billing',
       'Transaction Search',
       'Suppliers',
       'Buyers',
@@ -87,6 +92,64 @@ async function main(): Promise<void> {
       const headingText = (await heading.innerText()).trim();
       assert(headingText.length > 0, `${label} page has no heading`);
     }
+  });
+
+  console.log('\nOrder modules');
+  await test('sales and purchase orders open their create form and billing is an explicit placeholder', async () => {
+    await go(page, '/sales-orders');
+    await page.getByRole('heading', { name: 'Sales Orders', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'New sales order' }).click();
+    const salesDialog = page.getByRole('dialog');
+    await salesDialog.waitFor();
+    assert(
+      (await salesDialog.innerText()).includes('never changes stock'),
+      'Sales order form does not state the stock rule',
+    );
+    await salesDialog.getByRole('button', { name: 'Cancel' }).click();
+
+    await go(page, '/purchase-orders');
+    await page.getByRole('heading', { name: 'Purchase Orders', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'New purchase order' }).click();
+    const purchaseDialog = page.getByRole('dialog');
+    await purchaseDialog.waitFor();
+    await purchaseDialog.getByRole('button', { name: 'Cancel' }).click();
+
+    await go(page, '/billing');
+    await page.getByRole('heading', { name: 'Billing', exact: true }).waitFor();
+    const billingText = await page.locator('body').innerText();
+    assert(billingText.includes('Billing is not configured'), 'Billing placeholder is missing');
+  });
+
+  console.log('\nCatalogue export');
+  await test('select all matching selects only the filtered products and previews exactly those', async () => {
+    await go(page, '/products/catalogue');
+    await page.getByRole('heading', { name: 'Catalogue PDF', exact: true }).waitFor();
+    await page
+      .getByLabel('Search products for the catalogue')
+      .fill('Brakes');
+    await page.getByRole('button', { name: 'Select all matching' }).click();
+
+    const summary = await page.getByText(/matching · \d+ selected/).innerText();
+    const match = summary.match(/(\d+) matching · (\d+) selected/);
+    assert(match, `Could not read the selection summary: ${summary}`);
+    assert(
+      Number(match[1]) === Number(match[2]),
+      `Select all selected ${match[2]} of ${match[1]} matching products`,
+    );
+    assert(Number(match[1]) > 0, 'The Brakes search matched no products');
+
+    await page.getByRole('button', { name: /^Preview / }).click();
+    await page.getByRole('heading', { name: 'Catalogue preview' }).waitFor();
+    const previewText = await page.locator('body').innerText();
+    assert(previewText.includes('Brake Pad Set'), 'Selected brake product is missing from the preview');
+    assert(
+      !previewText.includes('Oil Filter'),
+      'A product outside the search was included in the preview',
+    );
+    assert(
+      (await page.getByRole('button', { name: 'Export PDF' }).count()) === 1,
+      'Export PDF button is missing from the preview',
+    );
   });
 
   console.log('\nUniversal search');

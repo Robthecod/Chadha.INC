@@ -11,6 +11,10 @@ import { createLocalAdapter } from '../src/data/local/localAdapter';
 import { MemoryStorage } from '../src/data/local/storage';
 import { errorMessage } from '../src/lib/errors';
 import { todayIsoDate } from '../src/lib/utils';
+import {
+  buildImportFields,
+  buildImportPreview,
+} from '../src/features/products/import/importModel';
 import type { DataAdapter } from '../src/data/adapter';
 
 let passed = 0;
@@ -574,6 +578,389 @@ async function main(): Promise<void> {
     assert(products.length === 1, `Expected only the user product to remain, got ${products.length}`);
     assert(products[0].code === 'USER-REAL-0001', 'The user product was not preserved');
     assert((await fresh.listTransactions({ limit: 500 })).length === 0, 'Demo transactions survived');
+  });
+
+  console.log('\nTest K — sales orders');
+  await test('confirming a sales order records it without moving stock, and dispatch moves only what is sent', async () => {
+    const fresh = createLocalAdapter(new MemoryStorage());
+    await fresh.init();
+
+    const [products, buyers, warehouses] = await Promise.all([
+      fresh.listProducts(),
+      fresh.listBuyers(),
+      fresh.listWarehouses(),
+    ]);
+    const product = products.find((row) => row.totalStock > 10);
+    assert(product, 'Expected a seeded product with stock');
+    const buyer = buyers[0];
+    const warehouse = warehouses.find((row) => row.code === 'WH1');
+    assert(buyer && warehouse, 'Seed buyers or warehouses missing');
+
+    const before = await quantity(fresh, product.id, 'WH1');
+
+    const draft = await fresh.saveSalesOrder({
+      buyerId: buyer.id,
+      orderDate: today,
+      expectedDispatchDate: today,
+      sourceWarehouseId: warehouse.id,
+      items: [{ productId: product.id, quantity: 5, unitPrice: 1200 }],
+    });
+    assert(draft.status === 'draft', `Expected draft, got ${draft.status}`);
+    assert(/^SO-\d{4}-\d{4}$/.test(draft.reference), `Bad reference ${draft.reference}`);
+    assert((await quantity(fresh, product.id, 'WH1')) === before, 'Creating an order moved stock');
+
+    const pending = await fresh.submitSalesOrder(draft.id);
+    assert(pending.status === 'pending_confirmation', 'Submit did not set pending');
+
+    const confirmed = await fresh.confirmSalesOrder(draft.id);
+    assert(confirmed.status === 'confirmed', 'Confirm did not set confirmed');
+    assert(confirmed.transactionId, 'Confirmed order has no linked transaction');
+    assert((await quantity(fresh, product.id, 'WH1')) === before, 'Confirming moved stock');
+
+    const transactions = await fresh.listTransactions({ limit: 500 });
+    const linked = transactions.find((row) => row.id === confirmed.transactionId);
+    assert(linked, 'The linked transaction is not in the Transactions list');
+    assert(linked.status === 'draft', `Linked transaction should be draft, got ${linked.status}`);
+
+    let duplicateError = '';
+    try {
+      await fresh.confirmSalesOrder(draft.id);
+    } catch (error) {
+      duplicateError = errorMessage(error);
+    }
+    assert(duplicateError !== '', 'Confirming twice was accepted; it could duplicate the transaction');
+
+    const partial = await fresh.dispatchSalesOrder(draft.id, {
+      items: [{ productId: product.id, quantity: 2 }],
+    });
+    assert(partial.status === 'partially_dispatched', `Expected partial, got ${partial.status}`);
+    assert(partial.dispatchedQuantity === 2, `Expected 2 dispatched, got ${partial.dispatchedQuantity}`);
+    assert(partial.outstandingQuantity === 3, `Expected 3 outstanding, got ${partial.outstandingQuantity}`);
+    assert(
+      (await quantity(fresh, product.id, 'WH1')) === before - 2,
+      'Partial dispatch did not reduce stock by exactly 2',
+    );
+
+    let overError = '';
+    try {
+      await fresh.dispatchSalesOrder(draft.id, {
+        items: [{ productId: product.id, quantity: 4 }],
+      });
+    } catch (error) {
+      overError = errorMessage(error);
+    }
+    assert(overError !== '', 'Dispatching more than outstanding was accepted');
+
+    const completed = await fresh.dispatchSalesOrder(draft.id, {
+      items: [{ productId: product.id, quantity: 3 }],
+    });
+    assert(completed.status === 'completed', `Expected completed, got ${completed.status}`);
+    assert(
+      (await quantity(fresh, product.id, 'WH1')) === before - 5,
+      'Full dispatch did not reduce stock by exactly 5',
+    );
+
+    const finalTransactions = await fresh.listTransactions({ limit: 500 });
+    const finalLinked = finalTransactions.find((row) => row.id === confirmed.transactionId);
+    assert(finalLinked?.status === 'dispatched', 'The linked transaction did not become dispatched');
+  });
+
+  console.log('\nTest K — purchase orders');
+  await test('only received quantities increase stock and partial receipts stay outstanding', async () => {
+    const fresh = createLocalAdapter(new MemoryStorage());
+    await fresh.init();
+
+    const [products, suppliers, warehouses] = await Promise.all([
+      fresh.listProducts(),
+      fresh.listSuppliers(),
+      fresh.listWarehouses(),
+    ]);
+    const product = products[0];
+    const supplier = suppliers[0];
+    const warehouse = warehouses.find((row) => row.code === 'WH2');
+    assert(supplier && warehouse, 'Seed supplier or warehouse missing');
+
+    const before = await quantity(fresh, product.id, 'WH2');
+
+    const draft = await fresh.savePurchaseOrder({
+      supplierId: supplier.id,
+      orderDate: today,
+      expectedDeliveryDate: today,
+      destinationWarehouseId: warehouse.id,
+      items: [{ productId: product.id, quantity: 10, unitPrice: 300 }],
+    });
+    assert(draft.status === 'draft', `Expected draft, got ${draft.status}`);
+    assert(/^PO-\d{4}-\d{4}$/.test(draft.reference), `Bad reference ${draft.reference}`);
+    assert((await quantity(fresh, product.id, 'WH2')) === before, 'Creating a PO moved stock');
+
+    await fresh.submitPurchaseOrder(draft.id);
+    const ordered = await fresh.placePurchaseOrder(draft.id);
+    assert(ordered.status === 'ordered', `Expected ordered, got ${ordered.status}`);
+    assert((await quantity(fresh, product.id, 'WH2')) === before, 'Placing a PO moved stock');
+
+    const dashboardAfterOrder = await fresh.getDashboard();
+    assert(
+      dashboardAfterOrder.incoming.lines.some((line) => line.purchaseOrderId === draft.id),
+      'Placed purchase order is missing from incoming goods',
+    );
+    assert(
+      dashboardAfterOrder.incoming.totalQuantity >= 10,
+      'Placed order quantity is missing from the incoming total',
+    );
+
+    const partial = await fresh.receivePurchaseOrder(draft.id, {
+      items: [{ productId: product.id, quantity: 4 }],
+    });
+    assert(partial.status === 'partially_received', `Expected partial, got ${partial.status}`);
+    assert(partial.receivedQuantity === 4, `Expected 4 received, got ${partial.receivedQuantity}`);
+    assert(partial.outstandingQuantity === 6, `Expected 6 outstanding, got ${partial.outstandingQuantity}`);
+    assert(
+      (await quantity(fresh, product.id, 'WH2')) === before + 4,
+      'Partial receipt did not add exactly the received quantity',
+    );
+
+    const dashboardAfterPartial = await fresh.getDashboard();
+    const incomingLine = dashboardAfterPartial.incoming.lines.find(
+      (line) => line.purchaseOrderId === draft.id,
+    );
+    assert(incomingLine?.outstandingQuantity === 6, 'Dashboard still counts received units');
+
+    let overError = '';
+    try {
+      await fresh.receivePurchaseOrder(draft.id, {
+        items: [{ productId: product.id, quantity: 7 }],
+      });
+    } catch (error) {
+      overError = errorMessage(error);
+    }
+    assert(overError !== '', 'Receiving more than outstanding was accepted');
+
+    const received = await fresh.receivePurchaseOrder(draft.id, {
+      items: [{ productId: product.id, quantity: 6 }],
+    });
+    assert(received.status === 'received', `Expected received, got ${received.status}`);
+    assert(
+      (await quantity(fresh, product.id, 'WH2')) === before + 10,
+      'Full receipt did not add exactly the ordered quantity',
+    );
+
+    const dashboardFinal = await fresh.getDashboard();
+    assert(
+      !dashboardFinal.incoming.lines.some((line) => line.purchaseOrderId === draft.id),
+      'A fully received order is still counted as incoming',
+    );
+
+    const linked = (await fresh.listTransactions({ limit: 500 })).find(
+      (row) => row.id === received.transactionId,
+    );
+    assert(linked?.status === 'received', 'The linked purchase transaction did not become received');
+  });
+
+  console.log('\nTest L — catalogue, search and dashboard');
+  await test('identifier search ignores hyphens, spaces and case', async () => {
+    for (const query of ['OE-12345', 'OE12345', 'oe 12345']) {
+      const result = await db.searchByIdentifier(query);
+      assert(
+        result.products.some((product) => product.code === 'ACM-BRK-0101'),
+        `Search for "${query}" did not find ACM-BRK-0101`,
+      );
+      assert(result.transactions.length > 0, `Search for "${query}" found no transactions`);
+    }
+
+    const stored = (await db.listProducts()).find((product) => product.code === 'ACM-BRK-0101');
+    assert(
+      stored?.identifiers.some((identifier) => identifier.value === 'OE-12345'),
+      'Search normalisation changed the stored identifier',
+    );
+  });
+
+  await test('transactions filter by product category without a type filter', async () => {
+    const products = await db.listProducts();
+    const brakes = products.filter((product) => product.category === 'Brakes');
+    assert(brakes.length > 0, 'Seed products have no Brakes category');
+
+    const rows = await db.listTransactions({ category: 'Brakes', limit: 500 });
+    assert(rows.length > 0, 'Category filter returned no transactions');
+
+    for (const row of rows) {
+      const productCodes = row.lines.map((line) => line.productCode);
+      assert(
+        productCodes.some((code) => brakes.some((product) => product.code === code)),
+        `Transaction ${row.reference} has no Brakes product`,
+      );
+    }
+  });
+
+  await test('dimensions, weight and master image survive an edit', async () => {
+    const fresh = createLocalAdapter(new MemoryStorage());
+    await fresh.init();
+
+    const created = await fresh.saveProduct({
+      code: 'DIM-0001',
+      descriptionEnglish: 'Measured component',
+      category: 'Bearings',
+      unit: 'PCS',
+      lowStockThreshold: 0,
+      lengthValue: 12.5,
+      breadthValue: 4,
+      heightValue: 1.25,
+      dimensionUnit: 'in',
+      weightValue: 2.4,
+      weightUnit: 'lb',
+      images: [
+        { url: 'https://example.com/one.jpg', isMaster: true },
+        { url: 'https://example.com/two.jpg', isMaster: false },
+      ],
+      identifiers: [],
+      suppliers: [],
+    });
+
+    assert(created.lengthValue === 12.5 && created.dimensionUnit === 'in', 'Dimensions not stored');
+    assert(created.weightValue === 2.4 && created.weightUnit === 'lb', 'Weight not stored');
+    assert(created.images.length === 2, `Expected 2 images, got ${created.images.length}`);
+    assert(created.photoUrl === 'https://example.com/one.jpg', 'Master image is not the photo');
+
+    const updated = await fresh.saveProduct(
+      {
+        code: 'DIM-0001',
+        descriptionEnglish: 'Measured component',
+        category: 'Bearings',
+        unit: 'PCS',
+        lowStockThreshold: 0,
+        lengthValue: 12.5,
+        breadthValue: 4,
+        heightValue: 1.25,
+        dimensionUnit: 'cm',
+        weightValue: 2.4,
+        weightUnit: 'kg',
+        images: [
+          { url: 'https://example.com/one.jpg', isMaster: false },
+          { url: 'https://example.com/two.jpg', isMaster: true },
+        ],
+        identifiers: [],
+        suppliers: [],
+      },
+      created.id,
+    );
+
+    assert(updated.dimensionUnit === 'cm', 'Dimension unit was not editable');
+    assert(updated.weightUnit === 'kg', 'Weight unit was not editable');
+    assert(updated.photoUrl === 'https://example.com/two.jpg', 'Changing master did not update the photo');
+    assert(
+      updated.images.find((image) => image.isMaster)?.url === 'https://example.com/two.jpg',
+      'The stored master flag did not change',
+    );
+    assert(
+      updated.images.filter((image) => image.isMaster).length === 1,
+      'Exactly one image must be master',
+    );
+  });
+
+  await test('imported workbook images become a master plus additional images, and ambiguity is flagged', async () => {
+    const fields = buildImportFields([]);
+    const mapping = {
+      ...Object.fromEntries(fields.map((field) => [field.key, null])),
+      code: 0,
+      descriptionEnglish: 1,
+      unit: 2,
+      photoUrl: 3,
+    } as Record<string, number | null>;
+
+    const image = (fileName: string, column: number) => ({
+      sheetName: 'Sheet1',
+      sourceRow: 2,
+      column,
+      fileName,
+      mimeType: 'image/jpeg',
+      blob: new Blob(['pixels'], { type: 'image/jpeg' }),
+    });
+
+    const rows = [{ sourceRow: 2, cells: ['IMG-IMP-1', 'Imported image product', 'PCS', ''] }];
+
+    const clear = buildImportPreview(rows, {
+      fields,
+      mapping,
+      existingProducts: [],
+      images: [image('front.jpg', 3), image('side.jpg', 3)],
+    });
+    const clearRow = clear.rows[0];
+    assert(clearRow.embeddedPhoto?.fileName === 'front.jpg', 'The first mapped image is not the master');
+    assert(
+      clearRow.additionalPhotos.length === 1 && clearRow.additionalPhotos[0].fileName === 'side.jpg',
+      'The second image was not kept as an additional picture',
+    );
+
+    const ambiguous = buildImportPreview(rows, {
+      fields,
+      mapping: { ...mapping, photoUrl: null },
+      existingProducts: [],
+      images: [image('one.jpg', 3), image('two.jpg', 4)],
+    });
+    const ambiguousRow = ambiguous.rows[0];
+    assert(ambiguousRow.embeddedPhoto === null, 'An ambiguous row guessed a master image');
+    assert(ambiguousRow.additionalPhotos.length === 0, 'Ambiguous images were attached anyway');
+    assert(
+      ambiguousRow.warnings.some((warning) => warning.includes('no PHOTO column')),
+      'The ambiguous association was not flagged for review',
+    );
+  });
+
+  await test('dashboard expected totals exclude completed movements', async () => {
+    const fresh = createLocalAdapter(new MemoryStorage());
+    await fresh.init();
+
+    const [products, buyers, suppliers, warehouses] = await Promise.all([
+      fresh.listProducts(),
+      fresh.listBuyers(),
+      fresh.listSuppliers(),
+      fresh.listWarehouses(),
+    ]);
+    const product = products.find((row) => row.totalStock > 20);
+    assert(product, 'Expected a product with stock');
+    const warehouse = warehouses.find((row) => row.code === 'WH1');
+    assert(warehouse && buyers[0] && suppliers[0], 'Seed partners or warehouses missing');
+
+    const sales = await fresh.saveSalesOrder({
+      buyerId: buyers[0].id,
+      orderDate: today,
+      sourceWarehouseId: warehouse.id,
+      items: [{ productId: product.id, quantity: 8 }],
+    });
+    await fresh.confirmSalesOrder(sales.id);
+
+    const purchase = await fresh.savePurchaseOrder({
+      supplierId: suppliers[0].id,
+      orderDate: today,
+      destinationWarehouseId: warehouse.id,
+      items: [{ productId: product.id, quantity: 12 }],
+    });
+    await fresh.placePurchaseOrder(purchase.id);
+
+    const dashboard = await fresh.getDashboard();
+    const outgoing = dashboard.outgoing.lines.find((line) => line.salesOrderId === sales.id);
+    const incoming = dashboard.incoming.lines.find((line) => line.purchaseOrderId === purchase.id);
+    assert(outgoing?.outstandingQuantity === 8, 'Outgoing outstanding is wrong');
+    assert(incoming?.outstandingQuantity === 12, 'Incoming outstanding is wrong');
+    assert(dashboard.pendingSalesOrders === 0, 'Confirmed sales order still counted as pending');
+    assert(dashboard.pendingPurchaseOrders === 0, 'Placed purchase order still counted as pending');
+
+    await fresh.dispatchSalesOrder(sales.id, {
+      items: [{ productId: product.id, quantity: 3 }],
+    });
+    await fresh.receivePurchaseOrder(purchase.id, {
+      items: [{ productId: product.id, quantity: 5 }],
+    });
+
+    const partial = await fresh.getDashboard();
+    assert(
+      partial.outgoing.lines.find((line) => line.salesOrderId === sales.id)?.outstandingQuantity === 5,
+      'Outgoing did not drop by the dispatched quantity',
+    );
+    assert(
+      partial.incoming.lines.find((line) => line.purchaseOrderId === purchase.id)
+        ?.outstandingQuantity === 7,
+      'Incoming did not drop by the received quantity',
+    );
   });
 
   console.log(`\n${passed} passed, ${failed} failed\n`);

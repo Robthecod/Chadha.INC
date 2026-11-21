@@ -123,8 +123,9 @@ lines.push('');
 lines.push('-- Products -----------------------------------------------------------------');
 lines.push(`insert into products (
   id, code, description_english, description_spanish, description_french,
-  application_brand, application_model, remarks, photo_url, unit, brand, vendor,
-  low_stock_threshold, is_active, is_demo, created_at, updated_at
+  application_brand, application_model, remarks, photo_url, category, unit, brand,
+  vendor, low_stock_threshold, dimension_unit, weight_unit, is_active, is_demo,
+  created_at, updated_at
 ) values`);
 lines.push(
   state.products
@@ -134,11 +135,13 @@ lines.push(
           product.descriptionSpanish,
         )}, ${text(product.descriptionFrench)}, ${text(product.applicationBrand)}, ${text(
           product.applicationModel,
-        )}, ${text(product.remarks)}, ${text(product.photoUrl)}, ${text(product.unit)}, ${text(
-          product.brand,
-        )}, ${text(product.vendor)}, ${product.lowStockThreshold}, ${product.isActive}, ${
-          product.isDemo
-        }, ${text(product.createdAt)}::timestamptz, ${text(product.updatedAt)}::timestamptz)`,
+        )}, ${text(product.remarks)}, ${text(product.photoUrl)}, ${text(product.category)}, ${text(
+          product.unit,
+        )}, ${text(product.brand)}, ${text(product.vendor)}, ${product.lowStockThreshold}, ${text(
+          product.dimensionUnit,
+        )}, ${text(product.weightUnit)}, ${product.isActive}, ${product.isDemo}, ${text(
+          product.createdAt,
+        )}::timestamptz, ${text(product.updatedAt)}::timestamptz)`,
     )
     .join(',\n') + ';',
 );

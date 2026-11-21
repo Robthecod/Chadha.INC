@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DataAdapter } from '@/data/adapter';
-import { BusinessError } from '@/lib/errors';
+import { BusinessError, normalizeCode, normalizeSearch } from '@/lib/errors';
 import { newId } from '@/lib/utils';
 import { validateDocumentFile } from '@/lib/validation';
 import type {
@@ -17,8 +17,15 @@ import type {
   InventoryRow,
   MovementFilter,
   MovementRecord,
+  OrderMovementInput,
   ProductInput,
   ProductRecord,
+  PurchaseOrderDetail,
+  PurchaseOrderInput,
+  PurchaseOrderSummary,
+  SalesOrderDetail,
+  SalesOrderInput,
+  SalesOrderSummary,
   Supplier,
   SupplierInput,
   TransactionDetail,
@@ -49,10 +56,17 @@ interface ProductRow {
   application_model: string | null;
   remarks: string | null;
   photo_url: string | null;
+  category: string | null;
   unit: string;
   brand: string | null;
   vendor: string | null;
   low_stock_threshold: number;
+  length_value: number | null;
+  breadth_value: number | null;
+  height_value: number | null;
+  dimension_unit: 'in' | 'cm';
+  weight_value: number | null;
+  weight_unit: 'kg' | 'lb' | 't';
   is_active: boolean;
   is_demo: boolean;
   created_at: string;
@@ -88,6 +102,47 @@ interface TransactionRow {
   created_at: string;
 }
 
+interface SalesOrderRow {
+  id: string;
+  reference: string;
+  buyer_id: string;
+  order_date: string;
+  expected_dispatch_date: string | null;
+  source_warehouse_id: string | null;
+  customer_reference: string | null;
+  terms: string | null;
+  delivery_details: string | null;
+  notes: string | null;
+  status: SalesOrderSummary['status'];
+  transaction_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PurchaseOrderRow {
+  id: string;
+  reference: string;
+  supplier_id: string;
+  order_date: string;
+  expected_delivery_date: string | null;
+  destination_warehouse_id: string | null;
+  terms: string | null;
+  notes: string | null;
+  status: PurchaseOrderSummary['status'];
+  transaction_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface OrderItemRow {
+  id: string;
+  order_id: string;
+  product_id: string;
+  quantity: number;
+  unit_price: number | null;
+  processed_quantity: number;
+}
+
 function toProductPayload(input: ProductInput) {
   return {
     code: input.code,
@@ -98,10 +153,20 @@ function toProductPayload(input: ProductInput) {
     application_model: input.applicationModel ?? null,
     remarks: input.remarks ?? null,
     photo_url: input.photoUrl ?? null,
+    category: input.category ?? null,
     unit: input.unit,
     brand: input.brand ?? null,
     vendor: input.vendor ?? null,
     low_stock_threshold: input.lowStockThreshold,
+    length_value: input.lengthValue ?? null,
+    breadth_value: input.breadthValue ?? null,
+    height_value: input.heightValue ?? null,
+    dimension_unit: input.dimensionUnit ?? 'in',
+    weight_value: input.weightValue ?? null,
+    weight_unit: input.weightUnit ?? 'kg',
+    ...(input.images !== undefined
+      ? { images: input.images.map((image) => ({ url: image.url, is_master: Boolean(image.isMaster) })) }
+      : {}),
     identifiers: input.identifiers.map((identifier) => ({
       type_key: identifier.typeKey,
       value: identifier.value,
@@ -193,13 +258,29 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
     products: ProductRow[];
     identifiers: IdentifierRow[];
     links: ProductSupplierRow[];
+    images: {
+      id: string;
+      product_id: string;
+      url: string;
+      is_master: boolean;
+      sort_order: number;
+      created_at: string;
+    }[];
     types: IdentifierType[];
     warehouses: Warehouse[];
   }> {
-    const [products, identifiers, links, typeRows, warehouseRows] = await Promise.all([
+    const [products, identifiers, links, imageRows, typeRows, warehouseRows] = await Promise.all([
       selectAll<ProductRow>('products'),
       selectAll<IdentifierRow>('product_identifiers'),
       selectAll<ProductSupplierRow>('product_suppliers'),
+      selectAll<{
+        id: string;
+        product_id: string;
+        url: string;
+        is_master: boolean;
+        sort_order: number;
+        created_at: string;
+      }>('product_images'),
       selectAll<{ id: string; key: string; label: string; sort_order: number }>('identifier_types'),
       selectAll<{
         id: string;
@@ -214,6 +295,7 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
       products,
       identifiers,
       links,
+      images: imageRows,
       types: typeRows
         .map((row) => ({
           id: row.id,
@@ -240,7 +322,7 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
   }
 
   async function loadProduct(id: string): Promise<ProductRecord | null> {
-    const { products, identifiers, links, types, warehouses } = await loadProductMap();
+    const { products, identifiers, links, images, types, warehouses } = await loadProductMap();
     const product = products.find((row) => row.id === id);
     if (!product) return null;
 
@@ -268,14 +350,34 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
       applicationModel: product.application_model,
       remarks: product.remarks,
       photoUrl: product.photo_url,
+      category: product.category,
       unit: product.unit,
       brand: product.brand,
       vendor: product.vendor,
       lowStockThreshold: product.low_stock_threshold,
+      lengthValue: product.length_value === null ? null : Number(product.length_value),
+      breadthValue: product.breadth_value === null ? null : Number(product.breadth_value),
+      heightValue: product.height_value === null ? null : Number(product.height_value),
+      dimensionUnit: product.dimension_unit ?? 'cm',
+      weightValue: product.weight_value === null ? null : Number(product.weight_value),
+      weightUnit: product.weight_unit ?? 'kg',
       isActive: product.is_active,
       isDemo: product.is_demo,
       createdAt: product.created_at,
       updatedAt: product.updated_at,
+      images: images
+        .filter((row) => row.product_id === product.id)
+        .sort(
+          (a, b) => Number(b.is_master) - Number(a.is_master) || a.sort_order - b.sort_order,
+        )
+        .map((row) => ({
+          id: row.id,
+          productId: row.product_id,
+          url: row.url,
+          isMaster: row.is_master,
+          sortOrder: row.sort_order,
+          createdAt: row.created_at,
+        })),
       identifiers: identifiers
         .filter((row) => row.product_id === product.id)
         .map((row) => {
@@ -383,6 +485,232 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
     return detail;
   }
 
+  // -- Orders -----------------------------------------------------------------
+
+  async function loadSalesOrderSummaries(): Promise<SalesOrderSummary[]> {
+    const [orders, items, buyers, warehouses, transactions] = await Promise.all([
+      selectAll<SalesOrderRow>('sales_orders'),
+      selectAll<OrderItemRow>('sales_order_items'),
+      selectAll<{ id: string; name: string }>('buyers'),
+      selectAll<{ id: string; code: string }>('warehouses'),
+      selectAll<{ id: string; reference: string }>('transactions'),
+    ]);
+
+    const buyerNames = new Map(buyers.map((row) => [row.id, row.name]));
+    const warehouseCodes = new Map(warehouses.map((row) => [row.id, row.code]));
+    const references = new Map(transactions.map((row) => [row.id, row.reference]));
+
+    return orders
+      .map((order) => {
+        const lines = items.filter((item) => item.order_id === order.id);
+        const totalQuantity = lines.reduce((sum, line) => sum + Number(line.quantity), 0);
+        const dispatchedQuantity = lines.reduce(
+          (sum, line) => sum + Number(line.processed_quantity),
+          0,
+        );
+        return {
+          id: order.id,
+          reference: order.reference,
+          buyerId: order.buyer_id,
+          buyerName: buyerNames.get(order.buyer_id) ?? 'Unknown customer',
+          orderDate: order.order_date,
+          expectedDispatchDate: order.expected_dispatch_date,
+          sourceWarehouseId: order.source_warehouse_id,
+          sourceWarehouseCode: order.source_warehouse_id
+            ? (warehouseCodes.get(order.source_warehouse_id) ?? null)
+            : null,
+          status: order.status,
+          lineCount: lines.length,
+          totalQuantity,
+          dispatchedQuantity,
+          outstandingQuantity: totalQuantity - dispatchedQuantity,
+          transactionId: order.transaction_id,
+          transactionReference: order.transaction_id
+            ? (references.get(order.transaction_id) ?? null)
+            : null,
+          createdAt: order.created_at,
+          updatedAt: order.updated_at,
+        };
+      })
+      .sort((a, b) =>
+        a.orderDate === b.orderDate
+          ? b.createdAt.localeCompare(a.createdAt)
+          : b.orderDate.localeCompare(a.orderDate),
+      );
+  }
+
+  async function loadSalesOrderDetail(id: string): Promise<SalesOrderDetail> {
+    const summaries = await loadSalesOrderSummaries();
+    const summary = summaries.find((order) => order.id === id);
+    if (!summary) throw new BusinessError('Sales order not found.', 'NOT_FOUND');
+
+    const { data: order, error } = await client
+      .from('sales_orders')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw new BusinessError(error.message);
+    if (!order) throw new BusinessError('Sales order not found.', 'NOT_FOUND');
+
+    const [items, events, products] = await Promise.all([
+      selectAll<OrderItemRow>('sales_order_items'),
+      client
+        .from('order_events')
+        .select('id, action, from_status, to_status, note, created_at')
+        .eq('order_kind', 'sales_order')
+        .eq('order_id', id)
+        .order('created_at', { ascending: true }),
+      selectAll<{ id: string; code: string; description_english: string; unit: string }>('products'),
+    ]);
+
+    if (events.error) throw new BusinessError(events.error.message);
+    const productMap = new Map(products.map((product) => [product.id, product]));
+
+    return {
+      ...summary,
+      customerReference: order.customer_reference,
+      terms: order.terms,
+      deliveryDetails: order.delivery_details,
+      notes: order.notes,
+      lines: items
+        .filter((item) => item.order_id === id)
+        .map((item) => {
+          const product = productMap.get(item.product_id);
+          return {
+            id: item.id,
+            productId: item.product_id,
+            productCode: product?.code ?? '—',
+            description: product?.description_english ?? 'Unknown product',
+            unit: product?.unit ?? 'PCS',
+            quantity: Number(item.quantity),
+            unitPrice: item.unit_price === null ? null : Number(item.unit_price),
+            processedQuantity: Number(item.processed_quantity),
+            outstandingQuantity: Number(item.quantity) - Number(item.processed_quantity),
+          };
+        })
+        .sort((a, b) => a.productCode.localeCompare(b.productCode)),
+      history: (events.data ?? []).map((event) => ({
+        id: event.id,
+        action: event.action,
+        fromStatus: event.from_status,
+        toStatus: event.to_status,
+        note: event.note,
+        createdAt: event.created_at,
+      })),
+    };
+  }
+
+  async function loadPurchaseOrderSummaries(): Promise<PurchaseOrderSummary[]> {
+    const [orders, items, suppliers, warehouses, transactions] = await Promise.all([
+      selectAll<PurchaseOrderRow>('purchase_orders'),
+      selectAll<OrderItemRow>('purchase_order_items'),
+      selectAll<{ id: string; name: string }>('suppliers'),
+      selectAll<{ id: string; code: string }>('warehouses'),
+      selectAll<{ id: string; reference: string }>('transactions'),
+    ]);
+
+    const supplierNames = new Map(suppliers.map((row) => [row.id, row.name]));
+    const warehouseCodes = new Map(warehouses.map((row) => [row.id, row.code]));
+    const references = new Map(transactions.map((row) => [row.id, row.reference]));
+
+    return orders
+      .map((order) => {
+        const lines = items.filter((item) => item.order_id === order.id);
+        const totalQuantity = lines.reduce((sum, line) => sum + Number(line.quantity), 0);
+        const receivedQuantity = lines.reduce(
+          (sum, line) => sum + Number(line.processed_quantity),
+          0,
+        );
+        return {
+          id: order.id,
+          reference: order.reference,
+          supplierId: order.supplier_id,
+          supplierName: supplierNames.get(order.supplier_id) ?? 'Unknown supplier',
+          orderDate: order.order_date,
+          expectedDeliveryDate: order.expected_delivery_date,
+          destinationWarehouseId: order.destination_warehouse_id,
+          destinationWarehouseCode: order.destination_warehouse_id
+            ? (warehouseCodes.get(order.destination_warehouse_id) ?? null)
+            : null,
+          status: order.status,
+          lineCount: lines.length,
+          totalQuantity,
+          receivedQuantity,
+          outstandingQuantity: totalQuantity - receivedQuantity,
+          transactionId: order.transaction_id,
+          transactionReference: order.transaction_id
+            ? (references.get(order.transaction_id) ?? null)
+            : null,
+          createdAt: order.created_at,
+          updatedAt: order.updated_at,
+        };
+      })
+      .sort((a, b) =>
+        a.orderDate === b.orderDate
+          ? b.createdAt.localeCompare(a.createdAt)
+          : b.orderDate.localeCompare(a.orderDate),
+      );
+  }
+
+  async function loadPurchaseOrderDetail(id: string): Promise<PurchaseOrderDetail> {
+    const summaries = await loadPurchaseOrderSummaries();
+    const summary = summaries.find((order) => order.id === id);
+    if (!summary) throw new BusinessError('Purchase order not found.', 'NOT_FOUND');
+
+    const { data: order, error } = await client
+      .from('purchase_orders')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw new BusinessError(error.message);
+    if (!order) throw new BusinessError('Purchase order not found.', 'NOT_FOUND');
+
+    const [items, events, products] = await Promise.all([
+      selectAll<OrderItemRow>('purchase_order_items'),
+      client
+        .from('order_events')
+        .select('id, action, from_status, to_status, note, created_at')
+        .eq('order_kind', 'purchase_order')
+        .eq('order_id', id)
+        .order('created_at', { ascending: true }),
+      selectAll<{ id: string; code: string; description_english: string; unit: string }>('products'),
+    ]);
+
+    if (events.error) throw new BusinessError(events.error.message);
+    const productMap = new Map(products.map((product) => [product.id, product]));
+
+    return {
+      ...summary,
+      terms: order.terms,
+      notes: order.notes,
+      lines: items
+        .filter((item) => item.order_id === id)
+        .map((item) => {
+          const product = productMap.get(item.product_id);
+          return {
+            id: item.id,
+            productId: item.product_id,
+            productCode: product?.code ?? '—',
+            description: product?.description_english ?? 'Unknown product',
+            unit: product?.unit ?? 'PCS',
+            quantity: Number(item.quantity),
+            unitPrice: item.unit_price === null ? null : Number(item.unit_price),
+            processedQuantity: Number(item.processed_quantity),
+            outstandingQuantity: Number(item.quantity) - Number(item.processed_quantity),
+          };
+        })
+        .sort((a, b) => a.productCode.localeCompare(b.productCode)),
+      history: (events.data ?? []).map((event) => ({
+        id: event.id,
+        action: event.action,
+        fromStatus: event.from_status,
+        toStatus: event.to_status,
+        note: event.note,
+        createdAt: event.created_at,
+      })),
+    };
+  }
+
   return {
     mode: 'supabase',
 
@@ -432,7 +760,7 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
     },
 
     async listProducts(): Promise<ProductRecord[]> {
-      const { products, identifiers, links, types, warehouses } = await loadProductMap();
+      const { products, identifiers, links, images, types, warehouses } = await loadProductMap();
       const balances = await loadBalances();
       const supplierRows = await selectAll<{ id: string; name: string }>('suppliers');
       const supplierNames = new Map(supplierRows.map((row) => [row.id, row.name]));
@@ -459,14 +787,34 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
             applicationModel: product.application_model,
             remarks: product.remarks,
             photoUrl: product.photo_url,
+            category: product.category,
             unit: product.unit,
             brand: product.brand,
             vendor: product.vendor,
             lowStockThreshold: product.low_stock_threshold,
+            lengthValue: product.length_value === null ? null : Number(product.length_value),
+            breadthValue: product.breadth_value === null ? null : Number(product.breadth_value),
+            heightValue: product.height_value === null ? null : Number(product.height_value),
+            dimensionUnit: product.dimension_unit ?? 'cm',
+            weightValue: product.weight_value === null ? null : Number(product.weight_value),
+            weightUnit: product.weight_unit ?? 'kg',
             isActive: product.is_active,
             isDemo: product.is_demo,
             createdAt: product.created_at,
             updatedAt: product.updated_at,
+            images: images
+              .filter((row) => row.product_id === product.id)
+              .sort(
+                (a, b) => Number(b.is_master) - Number(a.is_master) || a.sort_order - b.sort_order,
+              )
+              .map((row) => ({
+                id: row.id,
+                productId: row.product_id,
+                url: row.url,
+                isMaster: row.is_master,
+                sortOrder: row.sort_order,
+                createdAt: row.created_at,
+              })),
             identifiers: identifiers
               .filter((row) => row.product_id === product.id)
               .map((row) => {
@@ -536,6 +884,130 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
         ids.filter(Boolean).map((id: string) => loadProduct(id)),
       );
       return products.filter((product): product is ProductRecord => product !== null);
+    },
+
+    // -- Sales orders --------------------------------------------------------
+
+    listSalesOrders: loadSalesOrderSummaries,
+
+    async getSalesOrder(id: UUID): Promise<SalesOrderDetail | null> {
+      const orders = await loadSalesOrderSummaries();
+      if (!orders.some((order) => order.id === id)) return null;
+      return loadSalesOrderDetail(id);
+    },
+
+    async saveSalesOrder(input: SalesOrderInput, id?: UUID): Promise<SalesOrderDetail> {
+      const { data, error } = await client.rpc('save_sales_order', {
+        p_payload: {
+          buyer_id: input.buyerId,
+          order_date: input.orderDate,
+          expected_dispatch_date: input.expectedDispatchDate ?? null,
+          source_warehouse_id: input.sourceWarehouseId ?? null,
+          customer_reference: input.customerReference ?? null,
+          terms: input.terms ?? null,
+          delivery_details: input.deliveryDetails ?? null,
+          notes: input.notes ?? null,
+          items: input.items.map((item) => ({
+            product_id: item.productId,
+            quantity: item.quantity,
+            unit_price: item.unitPrice ?? null,
+          })),
+        },
+        p_order: id ?? null,
+      });
+      if (error) throw new BusinessError(error.message);
+      return loadSalesOrderDetail(data as string);
+    },
+
+    async submitSalesOrder(id: UUID): Promise<SalesOrderDetail> {
+      const { error } = await client.rpc('submit_sales_order', { p_order: id });
+      if (error) throw new BusinessError(error.message);
+      return loadSalesOrderDetail(id);
+    },
+
+    async confirmSalesOrder(id: UUID): Promise<SalesOrderDetail> {
+      const { error } = await client.rpc('confirm_sales_order', { p_order: id });
+      if (error) throw new BusinessError(error.message);
+      return loadSalesOrderDetail(id);
+    },
+
+    async cancelSalesOrder(id: UUID): Promise<SalesOrderDetail> {
+      const { error } = await client.rpc('cancel_sales_order', { p_order: id });
+      if (error) throw new BusinessError(error.message);
+      return loadSalesOrderDetail(id);
+    },
+
+    async dispatchSalesOrder(id: UUID, input: OrderMovementInput): Promise<SalesOrderDetail> {
+      const { error } = await client.rpc('dispatch_sales_order', {
+        p_order: id,
+        p_items: input.items.map((item) => ({
+          product_id: item.productId,
+          quantity: item.quantity,
+        })),
+      });
+      if (error) throw new BusinessError(error.message);
+      return loadSalesOrderDetail(id);
+    },
+
+    // -- Purchase orders -----------------------------------------------------
+
+    listPurchaseOrders: loadPurchaseOrderSummaries,
+
+    async getPurchaseOrder(id: UUID): Promise<PurchaseOrderDetail | null> {
+      const orders = await loadPurchaseOrderSummaries();
+      if (!orders.some((order) => order.id === id)) return null;
+      return loadPurchaseOrderDetail(id);
+    },
+
+    async savePurchaseOrder(input: PurchaseOrderInput, id?: UUID): Promise<PurchaseOrderDetail> {
+      const { data, error } = await client.rpc('save_purchase_order', {
+        p_payload: {
+          supplier_id: input.supplierId,
+          order_date: input.orderDate,
+          expected_delivery_date: input.expectedDeliveryDate ?? null,
+          destination_warehouse_id: input.destinationWarehouseId ?? null,
+          terms: input.terms ?? null,
+          notes: input.notes ?? null,
+          items: input.items.map((item) => ({
+            product_id: item.productId,
+            quantity: item.quantity,
+            unit_price: item.unitPrice ?? null,
+          })),
+        },
+        p_order: id ?? null,
+      });
+      if (error) throw new BusinessError(error.message);
+      return loadPurchaseOrderDetail(data as string);
+    },
+
+    async submitPurchaseOrder(id: UUID): Promise<PurchaseOrderDetail> {
+      const { error } = await client.rpc('submit_purchase_order', { p_order: id });
+      if (error) throw new BusinessError(error.message);
+      return loadPurchaseOrderDetail(id);
+    },
+
+    async placePurchaseOrder(id: UUID): Promise<PurchaseOrderDetail> {
+      const { error } = await client.rpc('place_purchase_order', { p_order: id });
+      if (error) throw new BusinessError(error.message);
+      return loadPurchaseOrderDetail(id);
+    },
+
+    async cancelPurchaseOrder(id: UUID): Promise<PurchaseOrderDetail> {
+      const { error } = await client.rpc('cancel_purchase_order', { p_order: id });
+      if (error) throw new BusinessError(error.message);
+      return loadPurchaseOrderDetail(id);
+    },
+
+    async receivePurchaseOrder(id: UUID, input: OrderMovementInput): Promise<PurchaseOrderDetail> {
+      const { error } = await client.rpc('receive_purchase_order', {
+        p_order: id,
+        p_items: input.items.map((item) => ({
+          product_id: item.productId,
+          quantity: item.quantity,
+        })),
+      });
+      if (error) throw new BusinessError(error.message);
+      return loadPurchaseOrderDetail(id);
     },
 
     async getDemoSummary(): Promise<DemoDataSummary> {
@@ -737,17 +1209,64 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
     },
 
     async listTransactions(filter?: TransactionFilter): Promise<TransactionSummary[]> {
-      let rows = await loadSummaries({
+      const rows = await loadSummaries({
         type: filter?.type,
         status: filter?.status,
-        referencePrefix: filter?.search,
         limit: filter?.limit ?? 200,
       });
-      if (filter?.search) {
-        const query = filter.search.trim().toUpperCase();
-        rows = rows.filter((row) => row.reference.toUpperCase().includes(query));
-      }
-      return rows;
+
+      const category = filter?.category ? normalizeCode(filter.category) : '';
+      const query = filter?.search ? normalizeSearch(filter.search) : '';
+      if (!category && !query) return rows;
+
+      const [products, identifiers, supplierLinks] = await Promise.all([
+        selectAll<{ id: string; code: string; category: string | null }>('products'),
+        selectAll<{ product_id: string; value: string }>('product_identifiers'),
+        selectAll<{ product_id: string; supplier_part_no: string }>('product_suppliers'),
+      ]);
+
+      const productByCode = new Map(products.map((product) => [normalizeSearch(product.code), product]));
+      const categoryProductIds = category
+        ? new Set(
+            products
+              .filter((product) => product.category && normalizeCode(product.category) === category)
+              .map((product) => product.id),
+          )
+        : null;
+
+      const identifierProductIds = new Set(
+        identifiers
+          .filter((identifier) => normalizeSearch(identifier.value).includes(query))
+          .map((identifier) => identifier.product_id),
+      );
+      const supplierProductIds = new Set(
+        supplierLinks
+          .filter((link) => normalizeSearch(link.supplier_part_no).includes(query))
+          .map((link) => link.product_id),
+      );
+
+      return rows.filter((row) => {
+        if (categoryProductIds) {
+          const inCategory = row.lines.some((line) => {
+            const product = productByCode.get(normalizeSearch(line.productCode));
+            return product ? categoryProductIds.has(product.id) : false;
+          });
+          if (!inCategory) return false;
+        }
+
+        if (!query) return true;
+
+        if (normalizeSearch(row.reference).includes(query)) return true;
+        if (normalizeSearch(row.partyName ?? '').includes(query)) return true;
+
+        return row.lines.some((line) => {
+          if (normalizeSearch(line.productCode).includes(query)) return true;
+          if (normalizeSearch(line.description).includes(query)) return true;
+          const product = productByCode.get(normalizeSearch(line.productCode));
+          if (!product) return false;
+          return identifierProductIds.has(product.id) || supplierProductIds.has(product.id);
+        });
+      });
     },
 
     getTransaction: loadTransaction,
@@ -958,7 +1477,7 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
 
       const { data: productRows, error: productError } = await client
         .from('products')
-        .select('id, code, description_english, unit, brand')
+        .select('id, code, description_english, unit, brand, photo_url')
         .in('id', productIds);
 
       if (productError) throw new BusinessError(productError.message);
@@ -969,6 +1488,7 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
         descriptionEnglish: product.description_english,
         unit: product.unit,
         brand: product.brand,
+        photoUrl: product.photo_url ?? null,
         matches: rows
           .filter((row) => row.product_id === product.id)
           .map((row) => ({
@@ -1007,19 +1527,98 @@ export function createSupabaseAdapter(client: SupabaseClient): DataAdapter {
     },
 
     async getDashboard(): Promise<DashboardData> {
-      const [inventory, transactions, movements, draftTransactions] = await Promise.all([
-        this.listInventory(),
-        this.listTransactions({ limit: 6 }),
-        this.listMovements({ limit: 8 }),
-        this.listTransactions({ status: 'draft', limit: 1 }),
-      ]);
+      const [inventory, transactions, movements, draftCount, salesOrders, purchaseOrders, recentEvents] =
+        await Promise.all([
+          this.listInventory(),
+          this.listTransactions({ limit: 6 }),
+          this.listMovements({ limit: 8 }),
+          client
+            .from('transactions')
+            .select('id', { count: 'exact', head: true })
+            .eq('status', 'draft'),
+          this.listSalesOrders(),
+          this.listPurchaseOrders(),
+          client
+            .from('order_events')
+            .select('id, order_kind, order_id, action, created_at')
+            .in('action', ['confirmed', 'ordered'])
+            .order('created_at', { ascending: false })
+            .limit(5),
+        ]);
 
       const warehouses = await this.listWarehouses();
+
+      const outgoingRows = salesOrders.filter(
+        (order) =>
+          (order.status === 'confirmed' || order.status === 'partially_dispatched') &&
+          order.outstandingQuantity > 0,
+      );
+      const incomingRows = purchaseOrders.filter(
+        (order) =>
+          (order.status === 'ordered' || order.status === 'partially_received') &&
+          order.outstandingQuantity > 0,
+      );
+
+      const recentlyConfirmedOrders = (recentEvents.data ?? []).map((event) => {
+        if (event.order_kind === 'sales_order') {
+          const order = salesOrders.find((row) => row.id === event.order_id);
+          return {
+            id: event.order_id,
+            kind: 'sales_order' as const,
+            reference: order?.reference ?? '—',
+            partyName: order?.buyerName ?? 'Unknown customer',
+            confirmedAt: event.created_at,
+          };
+        }
+        const order = purchaseOrders.find((row) => row.id === event.order_id);
+        return {
+          id: event.order_id,
+          kind: 'purchase_order' as const,
+          reference: order?.reference ?? '—',
+          partyName: order?.supplierName ?? 'Unknown supplier',
+          confirmedAt: event.created_at,
+        };
+      });
 
       return {
         totalProducts: inventory.length,
         totalStock: inventory.reduce((sum, row) => sum + row.total, 0),
-        draftCount: draftTransactions.length,
+        draftCount: draftCount.count ?? 0,
+        incoming: {
+          totalQuantity: incomingRows.reduce((sum, order) => sum + order.outstandingQuantity, 0),
+          orderCount: incomingRows.length,
+          lines: incomingRows.map((order) => ({
+            purchaseOrderId: order.id,
+            reference: order.reference,
+            supplierName: order.supplierName,
+            expectedDeliveryDate: order.expectedDeliveryDate,
+            warehouseCode: order.destinationWarehouseCode,
+            status: order.status,
+            lineCount: order.lineCount,
+            outstandingQuantity: order.outstandingQuantity,
+          })),
+        },
+        outgoing: {
+          totalQuantity: outgoingRows.reduce((sum, order) => sum + order.outstandingQuantity, 0),
+          orderCount: outgoingRows.length,
+          lines: outgoingRows.map((order) => ({
+            salesOrderId: order.id,
+            reference: order.reference,
+            buyerName: order.buyerName,
+            expectedDispatchDate: order.expectedDispatchDate,
+            warehouseCode: order.sourceWarehouseCode,
+            status: order.status,
+            lineCount: order.lineCount,
+            outstandingQuantity: order.outstandingQuantity,
+          })),
+        },
+        pendingSalesOrders: salesOrders.filter(
+          (order) => order.status === 'draft' || order.status === 'pending_confirmation',
+        ).length,
+        pendingPurchaseOrders: purchaseOrders.filter(
+          (order) => order.status === 'draft' || order.status === 'pending_confirmation',
+        ).length,
+        recentlyConfirmedOrders,
         warehouseStock: warehouses
           .filter((warehouse) => warehouse.isActive)
           .map((warehouse) => ({

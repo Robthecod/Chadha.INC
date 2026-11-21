@@ -249,16 +249,39 @@ export function ImportProductsModal({
 
     try {
       for (let index = 0; index < ready.length; index += 1) {
-        const photo = ready[index].embeddedPhoto;
-        if (!photo) continue;
+        const row = ready[index];
+        const photos = row.embeddedPhoto
+          ? [row.embeddedPhoto, ...row.additionalPhotos]
+          : row.additionalPhotos;
+        if (photos.length === 0) continue;
 
-        try {
-          const photoUrl = await uploadEmbeddedProductPhoto(photo.blob);
-          inputs[index] = { ...inputs[index], photoUrl };
-          uploadedPhotos.push(photoUrl);
-        } catch (photoError) {
-          photoFailures.push(`Row ${ready[index].sourceRow}: ${errorMessage(photoError)}`);
+        const uploaded: string[] = [];
+        for (const photo of photos) {
+          try {
+            uploaded.push(await uploadEmbeddedProductPhoto(photo.blob));
+          } catch (photoError) {
+            photoFailures.push(`Row ${row.sourceRow}: ${errorMessage(photoError)}`);
+          }
         }
+        if (uploaded.length === 0) continue;
+
+        uploadedPhotos.push(...uploaded);
+        const existingUrl =
+          row.input.photoUrl && /^https?:\/\//i.test(row.input.photoUrl)
+            ? row.input.photoUrl
+            : null;
+        const images = existingUrl
+          ? [
+              { url: existingUrl, isMaster: true },
+              ...uploaded.map((url) => ({ url, isMaster: false })),
+            ]
+          : uploaded.map((url, photoIndex) => ({ url, isMaster: photoIndex === 0 }));
+
+        inputs[index] = {
+          ...inputs[index],
+          photoUrl: images[0].url,
+          images,
+        };
       }
 
       let imported: ProductRecord[] = [];
@@ -393,8 +416,9 @@ export function ImportProductsModal({
               <li>Existing product codes and identifiers are blocked, never overwritten.</li>
               <li>Units, vendor names and descriptions are preserved exactly as supplied.</li>
               <li>
-                Embedded JPG, PNG and TIFF images are matched to their worksheet row and converted
-                to JPEG during import.
+                Embedded JPG, PNG and TIFF images are matched to their worksheet row. The first
+                image becomes the master; further images on that row are kept as additional
+                pictures. Ambiguous rows are flagged instead of guessed.
               </li>
               <li>A PHOTO URL in the row takes precedence over an embedded image.</li>
               <li>Older .xls files must be saved as .xlsx first.</li>

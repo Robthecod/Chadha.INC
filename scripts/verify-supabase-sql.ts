@@ -73,6 +73,7 @@ async function main(): Promise<void> {
   await db.exec(read('supabase/migrations/20261101000001_init.sql'));
   await db.exec(read('supabase/migrations/20261101000002_functions.sql'));
   await db.exec(read('supabase/migrations/20261102000000_operational_data.sql'));
+  await db.exec(read('supabase/migrations/20261103000000_orders_and_catalogue.sql'));
   await db.exec(read('supabase/seed.sql'));
 
   const first = await db.query<{ products: number; warehouses: number; transactions: number; movements: number; total_stock: number }>(
@@ -556,6 +557,186 @@ async function main(): Promise<void> {
       `select prefix, last_value from transaction_counters`,
     );
     assert(counters.rows.length >= 4, 'Expected a counter for each transaction type');
+  });
+
+  console.log('\nOrders and catalogue');
+  await test('identifier search ignores separators in SQL', async () => {
+    const result = await db.query<{ product_id: string; source: string }>(
+      `select product_id, source from search_identifiers('oe12345')`,
+    );
+    assert(result.rows.length > 0, 'oe12345 found nothing');
+    assert(
+      result.rows.some((row) => row.source === 'identifier'),
+      'The identifier source was not matched',
+    );
+  });
+
+  await test('sales order confirmation creates a draft transaction and dispatch moves only sent units', async () => {
+    const buyer = (
+      await db.query<{ id: string }>(`select id from buyers order by name limit 1`)
+    ).rows[0].id;
+    const before = await balance(wh1);
+
+    const created = await db.query<{ save_sales_order: string }>(
+      `select save_sales_order($1::jsonb, null)`,
+      [
+        JSON.stringify({
+          buyer_id: buyer,
+          order_date: new Date().toISOString().slice(0, 10),
+          source_warehouse_id: wh1,
+          items: [{ product_id: productId, quantity: 5, unit_price: 100 }],
+        }),
+      ],
+    );
+    const orderId = created.rows[0].save_sales_order;
+    assert((await balance(wh1)) === before, 'Creating a sales order moved stock');
+
+    await db.query(`select confirm_sales_order($1::uuid)`, [orderId]);
+    assert((await balance(wh1)) === before, 'Confirming a sales order moved stock');
+
+    const linked = await db.query<{ status: string; reference: string }>(
+      `select t.status, t.reference from transactions t
+         join sales_orders so on so.transaction_id = t.id where so.id = $1::uuid`,
+      [orderId],
+    );
+    assert(linked.rows[0]?.status === 'draft', 'Linked sale transaction is not a draft');
+    assert(/^SAL-\d{4}-\d{4}$/.test(linked.rows[0]?.reference ?? ''), 'Bad sale reference');
+
+    await db.query(`select dispatch_sales_order($1::uuid, $2::jsonb)`, [
+      orderId,
+      JSON.stringify([{ product_id: productId, quantity: 2 }]),
+    ]);
+    assert((await balance(wh1)) === before - 2, 'Partial dispatch did not reduce stock by 2');
+
+    const partial = await db.query<{ status: string }>(
+      `select status from sales_orders where id = $1::uuid`,
+      [orderId],
+    );
+    assert(partial.rows[0]?.status === 'partially_dispatched', 'Order is not partially dispatched');
+
+    let message = '';
+    try {
+      await db.query(`select dispatch_sales_order($1::uuid, $2::jsonb)`, [
+        orderId,
+        JSON.stringify([{ product_id: productId, quantity: 4 }]),
+      ]);
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    assert(message !== '', 'Dispatching beyond the outstanding quantity was accepted');
+
+    await db.query(`select dispatch_sales_order($1::uuid, $2::jsonb)`, [
+      orderId,
+      JSON.stringify([{ product_id: productId, quantity: 3 }]),
+    ]);
+    assert((await balance(wh1)) === before - 5, 'Full dispatch did not reduce stock by 5');
+
+    const completed = await db.query<{ status: string }>(
+      `select status from sales_orders where id = $1::uuid`,
+      [orderId],
+    );
+    assert(completed.rows[0]?.status === 'completed', 'Order did not complete');
+  });
+
+  await test('purchase receipt increases stock only by the received quantity', async () => {
+    const supplier = (
+      await db.query<{ id: string }>(`select id from suppliers order by name limit 1`)
+    ).rows[0].id;
+    const before = await balance(wh2);
+
+    const created = await db.query<{ save_purchase_order: string }>(
+      `select save_purchase_order($1::jsonb, null)`,
+      [
+        JSON.stringify({
+          supplier_id: supplier,
+          order_date: new Date().toISOString().slice(0, 10),
+          destination_warehouse_id: wh2,
+          items: [{ product_id: productId, quantity: 10, unit_price: 50 }],
+        }),
+      ],
+    );
+    const orderId = created.rows[0].save_purchase_order;
+    await db.query(`select place_purchase_order($1::uuid)`, [orderId]);
+    assert((await balance(wh2)) === before, 'Placing a purchase order moved stock');
+
+    await db.query(`select receive_purchase_order($1::uuid, $2::jsonb)`, [
+      orderId,
+      JSON.stringify([{ product_id: productId, quantity: 4 }]),
+    ]);
+    assert((await balance(wh2)) === before + 4, 'Partial receipt added the wrong quantity');
+
+    const outstanding = await db.query<{ outstanding: number }>(
+      `select sum(quantity - processed_quantity)::int as outstanding
+         from purchase_order_items where order_id = $1::uuid`,
+      [orderId],
+    );
+    assert(outstanding.rows[0]?.outstanding === 6, 'Outstanding quantity is not 6');
+
+    await db.query(`select receive_purchase_order($1::uuid, $2::jsonb)`, [
+      orderId,
+      JSON.stringify([{ product_id: productId, quantity: 6 }]),
+    ]);
+    assert((await balance(wh2)) === before + 10, 'Full receipt added the wrong quantity');
+
+    const received = await db.query<{ status: string }>(
+      `select status from purchase_orders where id = $1::uuid`,
+      [orderId],
+    );
+    assert(received.rows[0]?.status === 'received', 'Purchase order is not received');
+  });
+
+  await test('the master image drives products.photo_url', async () => {
+    const base = {
+      code: 'IMG-SQL-0001',
+      description_english: 'Image master test',
+      unit: 'PCS',
+      low_stock_threshold: 0,
+      identifiers: [],
+      suppliers: [],
+    };
+
+    const created = await db.query<{ save_product: string }>(
+      `select save_product($1::jsonb, null)`,
+      [
+        JSON.stringify({
+          ...base,
+          images: [
+            { url: 'https://example.com/a.jpg', is_master: true },
+            { url: 'https://example.com/b.jpg', is_master: false },
+          ],
+        }),
+      ],
+    );
+    const product = created.rows[0].save_product;
+
+    const first = await db.query<{ photo_url: string | null }>(
+      `select photo_url from products where id = $1::uuid`,
+      [product],
+    );
+    assert(first.rows[0]?.photo_url === 'https://example.com/a.jpg', 'Master was not mirrored');
+
+    await db.query(`select save_product($1::jsonb, $2::uuid)`, [
+      JSON.stringify({
+        ...base,
+        images: [
+          { url: 'https://example.com/a.jpg', is_master: false },
+          { url: 'https://example.com/b.jpg', is_master: true },
+        ],
+      }),
+      product,
+    ]);
+
+    const second = await db.query<{ photo_url: string | null }>(
+      `select photo_url from products where id = $1::uuid`,
+      [product],
+    );
+    assert(second.rows[0]?.photo_url === 'https://example.com/b.jpg', 'New master was not mirrored');
+
+    const masters = await db.query<{ count: number }>(
+      `select count(*)::int as count from product_images where product_id = $1::uuid and is_master`,
+      [product],
+    );
+    assert(masters.rows[0]?.count === 1, 'There must be exactly one master image');
   });
 
   console.log('\nRole privileges and row level security');

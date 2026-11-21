@@ -6,10 +6,13 @@ import {
   supplierSchema,
   transactionSchema,
   adjustmentSchema,
+  salesOrderSchema,
+  purchaseOrderSchema,
+  orderMovementSchema,
   validateDocumentFile,
   MAX_LOCAL_DOCUMENT_BYTES,
 } from '@/lib/validation';
-import { BusinessError, normalizeCode } from '@/lib/errors';
+import { BusinessError, matchesIdentifier, normalizeCode, normalizeSearch } from '@/lib/errors';
 import { newId, nowIso } from '@/lib/utils';
 import type {
   AdjustmentInput,
@@ -25,8 +28,15 @@ import type {
   InventoryRow,
   MovementFilter,
   MovementRecord,
+  OrderMovementInput,
   ProductInput,
   ProductRecord,
+  PurchaseOrderDetail,
+  PurchaseOrderInput,
+  PurchaseOrderSummary,
+  SalesOrderDetail,
+  SalesOrderInput,
+  SalesOrderSummary,
   Supplier,
   SupplierInput,
   TransactionDetail,
@@ -41,10 +51,14 @@ import {
   appendMovement,
   deriveBalances,
   emptyState,
+  nextOrderReference,
   nextReference,
   recordAudit,
   STATE_VERSION,
   type Balances,
+  type LocalOrderLine,
+  type LocalPurchaseOrder,
+  type LocalSalesOrder,
   type LocalState,
   type LocalTransaction,
 } from './state';
@@ -176,6 +190,199 @@ export function createLocalAdapter(
     details: Record<string, unknown> | null,
   ): void {
     recordAudit(draft, newId(), action, entityType, entityId, details, nowIso());
+  }
+
+  // -- Orders -----------------------------------------------------------------
+
+  function requireBuyer(draft: LocalState, id: string | null | undefined) {
+    const buyer = draft.buyers.find((item) => item.id === id);
+    if (!buyer) throw new BusinessError('Select a valid customer.', 'VALIDATION');
+    return buyer;
+  }
+
+  function requireSupplier(draft: LocalState, id: string | null | undefined) {
+    const supplier = draft.suppliers.find((item) => item.id === id);
+    if (!supplier) throw new BusinessError('Select a valid supplier.', 'VALIDATION');
+    return supplier;
+  }
+
+  function recordOrderEvent(
+    draft: LocalState,
+    orderKind: 'sales_order' | 'purchase_order',
+    orderId: string,
+    action: string,
+    fromStatus: string | null,
+    toStatus: string | null,
+    note: string | null,
+  ): void {
+    draft.orderEvents.push({
+      id: newId(),
+      orderKind,
+      orderId,
+      action,
+      fromStatus,
+      toStatus,
+      note,
+      createdAt: nowIso(),
+    });
+  }
+
+  function orderHistory(
+    draft: LocalState,
+    orderKind: 'sales_order' | 'purchase_order',
+    orderId: string,
+  ) {
+    return draft.orderEvents
+      .filter((event) => event.orderKind === orderKind && event.orderId === orderId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .map((event) => ({
+        id: event.id,
+        action: event.action,
+        fromStatus: event.fromStatus,
+        toStatus: event.toStatus,
+        note: event.note,
+        createdAt: event.createdAt,
+      }));
+  }
+
+  function salesOrderSummary(draft: LocalState, order: LocalSalesOrder): SalesOrderSummary {
+    const lines = draft.salesOrderLines.filter((line) => line.orderId === order.id);
+    const buyer = draft.buyers.find((item) => item.id === order.buyerId);
+    const warehouse = draft.warehouses.find((item) => item.id === order.sourceWarehouseId);
+    const transaction = draft.transactions.find((item) => item.id === order.transactionId);
+    const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+    const dispatchedQuantity = lines.reduce((sum, line) => sum + line.processedQuantity, 0);
+
+    return {
+      id: order.id,
+      reference: order.reference,
+      buyerId: order.buyerId,
+      buyerName: buyer?.name ?? 'Unknown customer',
+      orderDate: order.orderDate,
+      expectedDispatchDate: order.expectedDispatchDate,
+      sourceWarehouseId: order.sourceWarehouseId,
+      sourceWarehouseCode: warehouse?.code ?? null,
+      status: order.status,
+      lineCount: lines.length,
+      totalQuantity,
+      dispatchedQuantity,
+      outstandingQuantity: totalQuantity - dispatchedQuantity,
+      transactionId: order.transactionId,
+      transactionReference: transaction?.reference ?? null,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+    };
+  }
+
+  function purchaseOrderSummary(
+    draft: LocalState,
+    order: LocalPurchaseOrder,
+  ): PurchaseOrderSummary {
+    const lines = draft.purchaseOrderLines.filter((line) => line.orderId === order.id);
+    const supplier = draft.suppliers.find((item) => item.id === order.supplierId);
+    const warehouse = draft.warehouses.find((item) => item.id === order.destinationWarehouseId);
+    const transaction = draft.transactions.find((item) => item.id === order.transactionId);
+    const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
+    const receivedQuantity = lines.reduce((sum, line) => sum + line.processedQuantity, 0);
+
+    return {
+      id: order.id,
+      reference: order.reference,
+      supplierId: order.supplierId,
+      supplierName: supplier?.name ?? 'Unknown supplier',
+      orderDate: order.orderDate,
+      expectedDeliveryDate: order.expectedDeliveryDate,
+      destinationWarehouseId: order.destinationWarehouseId,
+      destinationWarehouseCode: warehouse?.code ?? null,
+      status: order.status,
+      lineCount: lines.length,
+      totalQuantity,
+      receivedQuantity,
+      outstandingQuantity: totalQuantity - receivedQuantity,
+      transactionId: order.transactionId,
+      transactionReference: transaction?.reference ?? null,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+    };
+  }
+
+  function orderLineViews(draft: LocalState, lines: LocalOrderLine[]) {
+    return lines
+      .map((line) => {
+        const product = draft.products.find((item) => item.id === line.productId);
+        return {
+          id: line.id,
+          productId: line.productId,
+          productCode: product?.code ?? '—',
+          description: product?.descriptionEnglish ?? 'Unknown product',
+          unit: product?.unit ?? 'PCS',
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          processedQuantity: line.processedQuantity,
+          outstandingQuantity: line.quantity - line.processedQuantity,
+        };
+      })
+      .sort((a, b) => a.productCode.localeCompare(b.productCode));
+  }
+
+  function salesOrderDetail(draft: LocalState, order: LocalSalesOrder): SalesOrderDetail {
+    return {
+      ...salesOrderSummary(draft, order),
+      customerReference: order.customerReference,
+      terms: order.terms,
+      deliveryDetails: order.deliveryDetails,
+      notes: order.notes,
+      lines: orderLineViews(
+        draft,
+        draft.salesOrderLines.filter((line) => line.orderId === order.id),
+      ),
+      history: orderHistory(draft, 'sales_order', order.id),
+    };
+  }
+
+  function purchaseOrderDetail(
+    draft: LocalState,
+    order: LocalPurchaseOrder,
+  ): PurchaseOrderDetail {
+    return {
+      ...purchaseOrderSummary(draft, order),
+      terms: order.terms,
+      notes: order.notes,
+      lines: orderLineViews(
+        draft,
+        draft.purchaseOrderLines.filter((line) => line.orderId === order.id),
+      ),
+      history: orderHistory(draft, 'purchase_order', order.id),
+    };
+  }
+
+  function replaceOrderLines(
+    draft: LocalState,
+    collection: 'sales' | 'purchase',
+    orderId: string,
+    items: { productId: string; quantity: number; unitPrice?: number | null }[],
+  ): void {
+    requireProducts(
+      draft,
+      items.map((item) => item.productId),
+    );
+
+    const lines: LocalOrderLine[] = items.map((item) => ({
+      id: newId(),
+      orderId,
+      productId: item.productId,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice ?? null,
+      processedQuantity: 0,
+    }));
+
+    if (collection === 'sales') {
+      draft.salesOrderLines = draft.salesOrderLines.filter((line) => line.orderId !== orderId).concat(lines);
+    } else {
+      draft.purchaseOrderLines = draft.purchaseOrderLines
+        .filter((line) => line.orderId !== orderId)
+        .concat(lines);
+    }
   }
 
   function insertTransaction(
@@ -460,10 +667,17 @@ export function createLocalAdapter(
         applicationModel: parsed.applicationModel ?? null,
         remarks: parsed.remarks ?? null,
         photoUrl: parsed.photoUrl ?? null,
+        category: parsed.category ?? null,
         unit: parsed.unit,
         brand: parsed.brand ?? null,
         vendor: parsed.vendor ?? null,
         lowStockThreshold: parsed.lowStockThreshold,
+        lengthValue: parsed.lengthValue ?? null,
+        breadthValue: parsed.breadthValue ?? null,
+        heightValue: parsed.heightValue ?? null,
+        dimensionUnit: parsed.dimensionUnit ?? 'cm',
+        weightValue: parsed.weightValue ?? null,
+        weightUnit: parsed.weightUnit ?? 'kg',
         updatedAt: now,
       });
     } else {
@@ -477,10 +691,17 @@ export function createLocalAdapter(
         applicationModel: parsed.applicationModel ?? null,
         remarks: parsed.remarks ?? null,
         photoUrl: parsed.photoUrl ?? null,
+        category: parsed.category ?? null,
         unit: parsed.unit,
         brand: parsed.brand ?? null,
         vendor: parsed.vendor ?? null,
         lowStockThreshold: parsed.lowStockThreshold,
+        lengthValue: parsed.lengthValue ?? null,
+        breadthValue: parsed.breadthValue ?? null,
+        heightValue: parsed.heightValue ?? null,
+        dimensionUnit: parsed.dimensionUnit ?? 'cm',
+        weightValue: parsed.weightValue ?? null,
+        weightUnit: parsed.weightUnit ?? 'kg',
         isActive: true,
         isDemo: false,
         createdAt: now,
@@ -516,9 +737,42 @@ export function createLocalAdapter(
       });
     });
 
+    // Images are replaced as a set when the caller supplies them. Exactly one
+    // image becomes master; the product's photoUrl mirrors it so every screen
+    // that already renders photoUrl keeps showing the chosen master.
+    const product = draft.products.find((item) => item.id === productId)!;
+    if (parsed.images !== undefined) {
+      draft.productImages = draft.productImages.filter((image) => image.productId !== productId);
+      const urls = parsed.images.map((image) => image.url);
+      const requestedMaster = parsed.images.findIndex((image) => image.isMaster);
+      const masterIndex = requestedMaster >= 0 ? requestedMaster : 0;
+      parsed.images.forEach((image, index) => {
+        draft.productImages.push({
+          id: newId(),
+          productId,
+          url: image.url,
+          isMaster: index === masterIndex,
+          sortOrder: index,
+          createdAt: now,
+        });
+      });
+      product.photoUrl = urls[masterIndex] ?? product.photoUrl ?? null;
+    } else if (product.photoUrl) {
+      const existing = draft.productImages.filter((image) => image.productId === productId);
+      if (existing.length === 0) {
+        draft.productImages.push({
+          id: newId(),
+          productId,
+          url: product.photoUrl,
+          isMaster: true,
+          sortOrder: 0,
+          createdAt: now,
+        });
+      }
+    }
+
     audit(draft, id ? 'product.updated' : 'product.created', 'product', productId, { code });
 
-    const product = draft.products.find((item) => item.id === productId)!;
     return toProductRecord(draft, product, balances);
   }
 
@@ -585,6 +839,54 @@ export function createLocalAdapter(
           'SCHEMA_MISMATCH',
         );
       }
+
+      // Additive upgrades: existing workspaces keep every row and simply gain
+      // the new empty tables (orders, images) and nullable product fields.
+      if (!Array.isArray(parsed.productImages)) {
+        parsed.productImages = [];
+        migrated = true;
+      }
+      if (!Array.isArray(parsed.salesOrders)) {
+        parsed.salesOrders = [];
+        parsed.salesOrderLines = [];
+        parsed.purchaseOrders = [];
+        parsed.purchaseOrderLines = [];
+        parsed.orderEvents = [];
+        migrated = true;
+      }
+
+      parsed.products.forEach((product) => {
+        if (product.category === undefined) {
+          product.category = null;
+          migrated = true;
+        }
+        if (product.lengthValue === undefined) {
+          product.lengthValue = null;
+          product.breadthValue = null;
+          product.heightValue = null;
+          product.dimensionUnit = 'cm';
+          product.weightValue = null;
+          product.weightUnit = 'kg';
+          migrated = true;
+        }
+
+        // Promote a legacy single photo into the image table so the image
+        // manager can show and re-order it without another upload.
+        if (
+          product.photoUrl &&
+          !parsed.productImages.some((image) => image.productId === product.id)
+        ) {
+          parsed.productImages.push({
+            id: `${product.id}-photo`,
+            productId: product.id,
+            url: product.photoUrl,
+            isMaster: true,
+            sortOrder: 0,
+            createdAt: product.updatedAt,
+          });
+          migrated = true;
+        }
+      });
 
       if (!fromFile || migrated) {
         await persist(parsed);
@@ -660,6 +962,581 @@ export function createLocalAdapter(
         });
         audit(draft, 'products.imported', 'product', null, { count: created.length });
         return created;
+      });
+    },
+
+    // -- Sales orders --------------------------------------------------------
+
+    async listSalesOrders(): Promise<SalesOrderSummary[]> {
+      return structuredClone(
+        state.salesOrders
+          .map((order) => salesOrderSummary(state, order))
+          .sort((a, b) =>
+            a.orderDate === b.orderDate
+              ? b.createdAt.localeCompare(a.createdAt)
+              : b.orderDate.localeCompare(a.orderDate),
+          ),
+      );
+    },
+
+    async getSalesOrder(id: UUID): Promise<SalesOrderDetail | null> {
+      const order = state.salesOrders.find((item) => item.id === id);
+      return order ? structuredClone(salesOrderDetail(state, order)) : null;
+    },
+
+    async saveSalesOrder(input: SalesOrderInput, id?: UUID): Promise<SalesOrderDetail> {
+      const parsed = parseInput(salesOrderSchema, input);
+
+      return mutate((draft) => {
+        requireBuyer(draft, parsed.buyerId);
+        if (parsed.sourceWarehouseId) {
+          requireActiveWarehouse(draft, parsed.sourceWarehouseId);
+        }
+        const now = nowIso();
+
+        if (id) {
+          const order = draft.salesOrders.find((item) => item.id === id);
+          if (!order) throw new BusinessError('Sales order not found.', 'NOT_FOUND');
+          if (order.status !== 'draft' && order.status !== 'pending_confirmation') {
+            throw new BusinessError(
+              'Only draft or pending sales orders can be edited. Cancel and re-create a confirmed order.',
+              'INVALID_STATE',
+            );
+          }
+
+          Object.assign(order, {
+            buyerId: parsed.buyerId,
+            orderDate: parsed.orderDate,
+            expectedDispatchDate: parsed.expectedDispatchDate ?? null,
+            sourceWarehouseId: parsed.sourceWarehouseId ?? null,
+            customerReference: parsed.customerReference ?? null,
+            terms: parsed.terms ?? null,
+            deliveryDetails: parsed.deliveryDetails ?? null,
+            notes: parsed.notes ?? null,
+            updatedAt: now,
+          });
+          replaceOrderLines(draft, 'sales', order.id, parsed.items);
+          recordOrderEvent(draft, 'sales_order', order.id, 'edited', order.status, order.status, null);
+          return salesOrderDetail(draft, order);
+        }
+
+        const order: LocalSalesOrder = {
+          id: newId(),
+          reference: nextOrderReference(draft, 'sales_order', parsed.orderDate),
+          buyerId: parsed.buyerId,
+          orderDate: parsed.orderDate,
+          expectedDispatchDate: parsed.expectedDispatchDate ?? null,
+          sourceWarehouseId: parsed.sourceWarehouseId ?? null,
+          customerReference: parsed.customerReference ?? null,
+          terms: parsed.terms ?? null,
+          deliveryDetails: parsed.deliveryDetails ?? null,
+          notes: parsed.notes ?? null,
+          status: 'draft',
+          transactionId: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        draft.salesOrders.push(order);
+        replaceOrderLines(draft, 'sales', order.id, parsed.items);
+        recordOrderEvent(draft, 'sales_order', order.id, 'created', null, 'draft', null);
+        audit(draft, 'sales_order.created', 'sales_order', order.id, { reference: order.reference });
+        return salesOrderDetail(draft, order);
+      });
+    },
+
+    async submitSalesOrder(id: UUID): Promise<SalesOrderDetail> {
+      return mutate((draft) => {
+        const order = draft.salesOrders.find((item) => item.id === id);
+        if (!order) throw new BusinessError('Sales order not found.', 'NOT_FOUND');
+        if (order.status !== 'draft') {
+          throw new BusinessError('Only a draft sales order can be sent for confirmation.', 'INVALID_STATE');
+        }
+        const previous = order.status;
+        order.status = 'pending_confirmation';
+        order.updatedAt = nowIso();
+        recordOrderEvent(draft, 'sales_order', id, 'submitted', previous, order.status, null);
+        return salesOrderDetail(draft, order);
+      });
+    },
+
+    async confirmSalesOrder(id: UUID): Promise<SalesOrderDetail> {
+      return mutate((draft) => {
+        const order = draft.salesOrders.find((item) => item.id === id);
+        if (!order) throw new BusinessError('Sales order not found.', 'NOT_FOUND');
+        if (order.status !== 'draft' && order.status !== 'pending_confirmation') {
+          throw new BusinessError(
+            `Sales order ${order.reference} is already ${order.status}; it cannot be confirmed again.`,
+            'INVALID_STATE',
+          );
+        }
+        if (order.transactionId) {
+          throw new BusinessError('This sales order is already linked to a transaction.', 'INVALID_STATE');
+        }
+
+        requireBuyer(draft, order.buyerId);
+        if (!order.sourceWarehouseId) {
+          throw new BusinessError('Choose a dispatch warehouse before confirming the order.', 'VALIDATION');
+        }
+        requireActiveWarehouse(draft, order.sourceWarehouseId);
+
+        const lines = draft.salesOrderLines.filter((line) => line.orderId === order.id);
+        if (lines.length === 0) {
+          throw new BusinessError('This sales order has no product lines.', 'INVALID_STATE');
+        }
+
+        const previous = order.status;
+        const now = nowIso();
+
+        // Confirmation creates the outgoing record in Transactions but must not
+        // move stock: the transaction stays a draft until a dispatch is posted.
+        const transaction = insertTransaction(
+          draft,
+          {
+            type: 'sale',
+            transactionDate: order.orderDate,
+            buyerId: order.buyerId,
+            sourceWarehouseId: order.sourceWarehouseId,
+            notes: `Sales order ${order.reference}`,
+            items: lines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+          },
+          'draft',
+          now,
+        );
+
+        order.transactionId = transaction.id;
+        order.status = 'confirmed';
+        order.updatedAt = now;
+
+        recordOrderEvent(
+          draft,
+          'sales_order',
+          order.id,
+          'confirmed',
+          previous,
+          order.status,
+          `Linked transaction ${transaction.reference}`,
+        );
+        audit(draft, 'sales_order.confirmed', 'sales_order', order.id, {
+          reference: order.reference,
+          transaction: transaction.reference,
+        });
+        return salesOrderDetail(draft, order);
+      });
+    },
+
+    async cancelSalesOrder(id: UUID): Promise<SalesOrderDetail> {
+      return mutate((draft) => {
+        const order = draft.salesOrders.find((item) => item.id === id);
+        if (!order) throw new BusinessError('Sales order not found.', 'NOT_FOUND');
+        if (order.status === 'completed' || order.status === 'cancelled') {
+          throw new BusinessError(`Sales order ${order.reference} is already ${order.status}.`, 'INVALID_STATE');
+        }
+
+        const lines = draft.salesOrderLines.filter((line) => line.orderId === order.id);
+        if (lines.some((line) => line.processedQuantity > 0)) {
+          throw new BusinessError(
+            'Goods have already been dispatched against this order, so it cannot be cancelled.',
+            'INVALID_STATE',
+          );
+        }
+
+        const previous = order.status;
+        const now = nowIso();
+        if (order.transactionId) {
+          const transaction = draft.transactions.find((item) => item.id === order.transactionId);
+          const hasMovements = draft.movements.some(
+            (movement) => movement.transactionId === order.transactionId,
+          );
+          if (transaction && hasMovements) {
+            throw new BusinessError(
+              'The linked transaction already moved stock and cannot be cancelled.',
+              'INVALID_STATE',
+            );
+          }
+          if (transaction && transaction.status !== 'cancelled') {
+            transaction.status = 'cancelled';
+            transaction.updatedAt = now;
+          }
+        }
+
+        order.status = 'cancelled';
+        order.updatedAt = now;
+        recordOrderEvent(draft, 'sales_order', id, 'cancelled', previous, order.status, null);
+        audit(draft, 'sales_order.cancelled', 'sales_order', id, { reference: order.reference });
+        return salesOrderDetail(draft, order);
+      });
+    },
+
+    async dispatchSalesOrder(id: UUID, input: OrderMovementInput): Promise<SalesOrderDetail> {
+      const parsed = parseInput(orderMovementSchema, input);
+
+      return mutate((draft, balances) => {
+        const order = draft.salesOrders.find((item) => item.id === id);
+        if (!order) throw new BusinessError('Sales order not found.', 'NOT_FOUND');
+        if (order.status !== 'confirmed' && order.status !== 'partially_dispatched') {
+          throw new BusinessError(
+            'Confirm the sales order before recording a dispatch.',
+            'INVALID_STATE',
+          );
+        }
+        if (!order.transactionId) {
+          throw new BusinessError('This sales order has no linked transaction.', 'INVALID_STATE');
+        }
+
+        const transaction = requireTransaction(draft, order.transactionId);
+        if (!transaction.sourceWarehouseId) {
+          throw new BusinessError('The linked transaction has no dispatch warehouse.', 'INVALID_STATE');
+        }
+        const warehouse = requireActiveWarehouse(draft, transaction.sourceWarehouseId);
+        const lines = draft.salesOrderLines.filter((line) => line.orderId === order.id);
+        const now = nowIso();
+
+        // Validate every line before any movement is appended, so a bad line
+        // leaves stock and quantities untouched.
+        parsed.items.forEach((item) => {
+          const line = lines.find((entry) => entry.productId === item.productId);
+          if (!line) {
+            throw new BusinessError('That product is not on this sales order.', 'VALIDATION');
+          }
+          const outstanding = line.quantity - line.processedQuantity;
+          if (item.quantity > outstanding) {
+            const product = draft.products.find((entry) => entry.id === item.productId);
+            throw new BusinessError(
+              `Only ${outstanding} ${product?.unit ?? 'units'} of ${product?.code ?? 'that product'} remain to dispatch.`,
+              'INVALID_QUANTITY',
+            );
+          }
+        });
+
+        parsed.items.forEach((item) => {
+          const line = lines.find((entry) => entry.productId === item.productId)!;
+          appendMovement(
+            draft,
+            {
+              id: newId(),
+              productId: item.productId,
+              warehouseId: warehouse.id,
+              movementType: 'issue',
+              quantityDelta: -item.quantity,
+              transactionId: transaction.id,
+              note: `Dispatch against ${order.reference}`,
+              createdAt: now,
+            },
+            balances,
+          );
+          line.processedQuantity += item.quantity;
+        });
+
+        const total = lines.reduce((sum, line) => sum + line.quantity, 0);
+        const processed = lines.reduce((sum, line) => sum + line.processedQuantity, 0);
+        const previous = order.status;
+        order.status = processed >= total ? 'completed' : 'partially_dispatched';
+        transaction.status = order.status === 'completed' ? 'dispatched' : 'partially_dispatched';
+        transaction.updatedAt = now;
+        order.updatedAt = now;
+
+        const moved = parsed.items.reduce((sum, item) => sum + item.quantity, 0);
+        recordOrderEvent(
+          draft,
+          'sales_order',
+          order.id,
+          'dispatched',
+          previous,
+          order.status,
+          `${moved} unit${moved === 1 ? '' : 's'} left ${warehouse.code}`,
+        );
+        audit(draft, 'sales_order.dispatched', 'sales_order', order.id, {
+          reference: order.reference,
+          quantity: moved,
+          warehouse: warehouse.code,
+        });
+        return salesOrderDetail(draft, order);
+      });
+    },
+
+    // -- Purchase orders -----------------------------------------------------
+
+    async listPurchaseOrders(): Promise<PurchaseOrderSummary[]> {
+      return structuredClone(
+        state.purchaseOrders
+          .map((order) => purchaseOrderSummary(state, order))
+          .sort((a, b) =>
+            a.orderDate === b.orderDate
+              ? b.createdAt.localeCompare(a.createdAt)
+              : b.orderDate.localeCompare(a.orderDate),
+          ),
+      );
+    },
+
+    async getPurchaseOrder(id: UUID): Promise<PurchaseOrderDetail | null> {
+      const order = state.purchaseOrders.find((item) => item.id === id);
+      return order ? structuredClone(purchaseOrderDetail(state, order)) : null;
+    },
+
+    async savePurchaseOrder(input: PurchaseOrderInput, id?: UUID): Promise<PurchaseOrderDetail> {
+      const parsed = parseInput(purchaseOrderSchema, input);
+
+      return mutate((draft) => {
+        requireSupplier(draft, parsed.supplierId);
+        if (parsed.destinationWarehouseId) {
+          requireActiveWarehouse(draft, parsed.destinationWarehouseId);
+        }
+        const now = nowIso();
+
+        if (id) {
+          const order = draft.purchaseOrders.find((item) => item.id === id);
+          if (!order) throw new BusinessError('Purchase order not found.', 'NOT_FOUND');
+          if (order.status !== 'draft' && order.status !== 'pending_confirmation') {
+            throw new BusinessError(
+              'Only draft or pending purchase orders can be edited. Cancel and re-create a placed order.',
+              'INVALID_STATE',
+            );
+          }
+
+          Object.assign(order, {
+            supplierId: parsed.supplierId,
+            orderDate: parsed.orderDate,
+            expectedDeliveryDate: parsed.expectedDeliveryDate ?? null,
+            destinationWarehouseId: parsed.destinationWarehouseId ?? null,
+            terms: parsed.terms ?? null,
+            notes: parsed.notes ?? null,
+            updatedAt: now,
+          });
+          replaceOrderLines(draft, 'purchase', order.id, parsed.items);
+          recordOrderEvent(draft, 'purchase_order', order.id, 'edited', order.status, order.status, null);
+          return purchaseOrderDetail(draft, order);
+        }
+
+        const order: LocalPurchaseOrder = {
+          id: newId(),
+          reference: nextOrderReference(draft, 'purchase_order', parsed.orderDate),
+          supplierId: parsed.supplierId,
+          orderDate: parsed.orderDate,
+          expectedDeliveryDate: parsed.expectedDeliveryDate ?? null,
+          destinationWarehouseId: parsed.destinationWarehouseId ?? null,
+          terms: parsed.terms ?? null,
+          notes: parsed.notes ?? null,
+          status: 'draft',
+          transactionId: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        draft.purchaseOrders.push(order);
+        replaceOrderLines(draft, 'purchase', order.id, parsed.items);
+        recordOrderEvent(draft, 'purchase_order', order.id, 'created', null, 'draft', null);
+        audit(draft, 'purchase_order.created', 'purchase_order', order.id, {
+          reference: order.reference,
+        });
+        return purchaseOrderDetail(draft, order);
+      });
+    },
+
+    async submitPurchaseOrder(id: UUID): Promise<PurchaseOrderDetail> {
+      return mutate((draft) => {
+        const order = draft.purchaseOrders.find((item) => item.id === id);
+        if (!order) throw new BusinessError('Purchase order not found.', 'NOT_FOUND');
+        if (order.status !== 'draft') {
+          throw new BusinessError('Only a draft purchase order can be sent for confirmation.', 'INVALID_STATE');
+        }
+        const previous = order.status;
+        order.status = 'pending_confirmation';
+        order.updatedAt = nowIso();
+        recordOrderEvent(draft, 'purchase_order', id, 'submitted', previous, order.status, null);
+        return purchaseOrderDetail(draft, order);
+      });
+    },
+
+    async placePurchaseOrder(id: UUID): Promise<PurchaseOrderDetail> {
+      return mutate((draft) => {
+        const order = draft.purchaseOrders.find((item) => item.id === id);
+        if (!order) throw new BusinessError('Purchase order not found.', 'NOT_FOUND');
+        if (order.status !== 'draft' && order.status !== 'pending_confirmation') {
+          throw new BusinessError(
+            `Purchase order ${order.reference} is already ${order.status}.`,
+            'INVALID_STATE',
+          );
+        }
+        if (order.transactionId) {
+          throw new BusinessError('This purchase order is already linked to a transaction.', 'INVALID_STATE');
+        }
+
+        requireSupplier(draft, order.supplierId);
+        if (!order.destinationWarehouseId) {
+          throw new BusinessError('Choose the destination warehouse before placing the order.', 'VALIDATION');
+        }
+        requireActiveWarehouse(draft, order.destinationWarehouseId);
+
+        const lines = draft.purchaseOrderLines.filter((line) => line.orderId === order.id);
+        if (lines.length === 0) {
+          throw new BusinessError('This purchase order has no product lines.', 'INVALID_STATE');
+        }
+
+        const previous = order.status;
+        const now = nowIso();
+
+        // Placing the order records the expected goods in Transactions; only a
+        // receipt increases stock.
+        const transaction = insertTransaction(
+          draft,
+          {
+            type: 'purchase',
+            transactionDate: order.orderDate,
+            supplierId: order.supplierId,
+            destinationWarehouseId: order.destinationWarehouseId,
+            notes: `Purchase order ${order.reference}`,
+            items: lines.map((line) => ({ productId: line.productId, quantity: line.quantity })),
+          },
+          'draft',
+          now,
+        );
+
+        order.transactionId = transaction.id;
+        order.status = 'ordered';
+        order.updatedAt = now;
+        recordOrderEvent(
+          draft,
+          'purchase_order',
+          order.id,
+          'ordered',
+          previous,
+          order.status,
+          `Linked transaction ${transaction.reference}`,
+        );
+        audit(draft, 'purchase_order.placed', 'purchase_order', order.id, {
+          reference: order.reference,
+          transaction: transaction.reference,
+        });
+        return purchaseOrderDetail(draft, order);
+      });
+    },
+
+    async cancelPurchaseOrder(id: UUID): Promise<PurchaseOrderDetail> {
+      return mutate((draft) => {
+        const order = draft.purchaseOrders.find((item) => item.id === id);
+        if (!order) throw new BusinessError('Purchase order not found.', 'NOT_FOUND');
+        if (order.status === 'received' || order.status === 'cancelled') {
+          throw new BusinessError(`Purchase order ${order.reference} is already ${order.status}.`, 'INVALID_STATE');
+        }
+
+        const lines = draft.purchaseOrderLines.filter((line) => line.orderId === order.id);
+        if (lines.some((line) => line.processedQuantity > 0)) {
+          throw new BusinessError(
+            'Goods have already been received against this order, so it cannot be cancelled.',
+            'INVALID_STATE',
+          );
+        }
+
+        const previous = order.status;
+        const now = nowIso();
+        if (order.transactionId) {
+          const transaction = draft.transactions.find((item) => item.id === order.transactionId);
+          const hasMovements = draft.movements.some(
+            (movement) => movement.transactionId === order.transactionId,
+          );
+          if (transaction && hasMovements) {
+            throw new BusinessError(
+              'The linked transaction already moved stock and cannot be cancelled.',
+              'INVALID_STATE',
+            );
+          }
+          if (transaction && transaction.status !== 'cancelled') {
+            transaction.status = 'cancelled';
+            transaction.updatedAt = now;
+          }
+        }
+
+        order.status = 'cancelled';
+        order.updatedAt = now;
+        recordOrderEvent(draft, 'purchase_order', id, 'cancelled', previous, order.status, null);
+        audit(draft, 'purchase_order.cancelled', 'purchase_order', id, { reference: order.reference });
+        return purchaseOrderDetail(draft, order);
+      });
+    },
+
+    async receivePurchaseOrder(id: UUID, input: OrderMovementInput): Promise<PurchaseOrderDetail> {
+      const parsed = parseInput(orderMovementSchema, input);
+
+      return mutate((draft, balances) => {
+        const order = draft.purchaseOrders.find((item) => item.id === id);
+        if (!order) throw new BusinessError('Purchase order not found.', 'NOT_FOUND');
+        if (order.status !== 'ordered' && order.status !== 'partially_received') {
+          throw new BusinessError(
+            'Place the purchase order before recording a goods receipt.',
+            'INVALID_STATE',
+          );
+        }
+        if (!order.transactionId) {
+          throw new BusinessError('This purchase order has no linked transaction.', 'INVALID_STATE');
+        }
+
+        const transaction = requireTransaction(draft, order.transactionId);
+        if (!transaction.destinationWarehouseId) {
+          throw new BusinessError('The linked transaction has no receiving warehouse.', 'INVALID_STATE');
+        }
+        const warehouse = requireActiveWarehouse(draft, transaction.destinationWarehouseId);
+        const lines = draft.purchaseOrderLines.filter((line) => line.orderId === order.id);
+        const now = nowIso();
+
+        parsed.items.forEach((item) => {
+          const line = lines.find((entry) => entry.productId === item.productId);
+          if (!line) {
+            throw new BusinessError('That product is not on this purchase order.', 'VALIDATION');
+          }
+          const outstanding = line.quantity - line.processedQuantity;
+          if (item.quantity > outstanding) {
+            const product = draft.products.find((entry) => entry.id === item.productId);
+            throw new BusinessError(
+              `Only ${outstanding} ${product?.unit ?? 'units'} of ${product?.code ?? 'that product'} remain outstanding.`,
+              'INVALID_QUANTITY',
+            );
+          }
+        });
+
+        parsed.items.forEach((item) => {
+          const line = lines.find((entry) => entry.productId === item.productId)!;
+          appendMovement(
+            draft,
+            {
+              id: newId(),
+              productId: item.productId,
+              warehouseId: warehouse.id,
+              movementType: 'receipt',
+              quantityDelta: item.quantity,
+              transactionId: transaction.id,
+              note: `Goods received against ${order.reference}`,
+              createdAt: now,
+            },
+            balances,
+          );
+          line.processedQuantity += item.quantity;
+        });
+
+        const total = lines.reduce((sum, line) => sum + line.quantity, 0);
+        const processed = lines.reduce((sum, line) => sum + line.processedQuantity, 0);
+        const previous = order.status;
+        order.status = processed >= total ? 'received' : 'partially_received';
+        transaction.status = order.status === 'received' ? 'received' : 'partially_received';
+        transaction.updatedAt = now;
+        order.updatedAt = now;
+
+        const moved = parsed.items.reduce((sum, item) => sum + item.quantity, 0);
+        recordOrderEvent(
+          draft,
+          'purchase_order',
+          order.id,
+          'received',
+          previous,
+          order.status,
+          `${moved} unit${moved === 1 ? '' : 's'} received into ${warehouse.code}`,
+        );
+        audit(draft, 'purchase_order.received', 'purchase_order', order.id, {
+          reference: order.reference,
+          quantity: moved,
+          warehouse: warehouse.code,
+        });
+        return purchaseOrderDetail(draft, order);
       });
     },
 
@@ -923,14 +1800,52 @@ export function createLocalAdapter(
     },
 
     async listTransactions(filter?: TransactionFilter): Promise<TransactionSummary[]> {
-      let transactions = state.transactions;
+      const productsById = new Map(state.products.map((product) => [product.id, product]));
+      const identifiersByProduct = new Map<string, string[]>();
+      state.productIdentifiers.forEach((identifier) => {
+        const list = identifiersByProduct.get(identifier.productId) ?? [];
+        list.push(identifier.value);
+        identifiersByProduct.set(identifier.productId, list);
+      });
+      state.productSuppliers.forEach((link) => {
+        const list = identifiersByProduct.get(link.productId) ?? [];
+        list.push(link.supplierPartNo);
+        identifiersByProduct.set(link.productId, list);
+      });
 
-      if (filter?.type) transactions = transactions.filter((tx) => tx.type === filter.type);
-      if (filter?.status) transactions = transactions.filter((tx) => tx.status === filter.status);
-      if (filter?.search) {
-        const query = normalizeCode(filter.search);
-        transactions = transactions.filter((tx) => normalizeCode(tx.reference).includes(query));
-      }
+      const category = filter?.category ? normalizeCode(filter.category) : '';
+      const query = filter?.search ? normalizeSearch(filter.search) : '';
+
+      const transactions = state.transactions.filter((tx) => {
+        if (filter?.type && tx.type !== filter.type) return false;
+        if (filter?.status && tx.status !== filter.status) return false;
+
+        const items = state.transactionItems.filter((item) => item.transactionId === tx.id);
+
+        // Category matching follows the products on the transaction, so a
+        // Gaskets filter returns any transaction containing a gasket.
+        if (category) {
+          const inCategory = items.some((item) => {
+            const product = productsById.get(item.productId);
+            return product?.category ? normalizeCode(product.category) === category : false;
+          });
+          if (!inCategory) return false;
+        }
+
+        if (!query) return true;
+
+        const supplier = state.suppliers.find((entry) => entry.id === tx.supplierId);
+        const buyer = state.buyers.find((entry) => entry.id === tx.buyerId);
+        const parts: string[] = [tx.reference, supplier?.name ?? '', buyer?.name ?? ''];
+        items.forEach((item) => {
+          const product = productsById.get(item.productId);
+          if (!product) return;
+          parts.push(product.code, product.descriptionEnglish);
+          (identifiersByProduct.get(item.productId) ?? []).forEach((value) => parts.push(value));
+        });
+
+        return parts.some((part) => normalizeSearch(part).includes(query));
+      });
 
       return transactions
         .map((tx) => toTransactionSummary(state, tx))
@@ -1299,12 +2214,13 @@ export function createLocalAdapter(
           descriptionEnglish: product.descriptionEnglish,
           unit: product.unit,
           brand: product.brand,
+          photoUrl: product.photoUrl,
           matches: [match],
         });
       };
 
       state.products.forEach((product) => {
-        if (normalizeCode(product.code) === normalized) {
+        if (matchesIdentifier(query, product.code)) {
           addMatch(product.id, {
             source: 'product_code',
             typeKey: 'internal_code',
@@ -1315,7 +2231,7 @@ export function createLocalAdapter(
       });
 
       state.productIdentifiers.forEach((identifier) => {
-        if (normalizeCode(identifier.value) !== normalized) return;
+        if (!matchesIdentifier(query, identifier.value)) return;
         const type = state.identifierTypes.find((item) => item.key === identifier.typeKey);
         addMatch(identifier.productId, {
           source: 'identifier',
@@ -1326,7 +2242,7 @@ export function createLocalAdapter(
       });
 
       state.productSuppliers.forEach((link) => {
-        if (normalizeCode(link.supplierPartNo) !== normalized) return;
+        if (!matchesIdentifier(query, link.supplierPartNo)) return;
         addMatch(link.productId, {
           source: 'supplier_code',
           typeKey: 'supplier_code',
@@ -1441,12 +2357,90 @@ export function createLocalAdapter(
         .slice(0, 8)
         .map(({ movement }) => toMovementRecord(state, movement, after));
 
+      const salesOrders = state.salesOrders.map((order) => salesOrderSummary(state, order));
+      const purchaseOrders = state.purchaseOrders.map((order) => purchaseOrderSummary(state, order));
+
+      // Outstanding quantities only: dispatched / received units are excluded,
+      // so a partial receipt is never counted twice.
+      const outgoingRows = salesOrders.filter(
+        (order) =>
+          (order.status === 'confirmed' || order.status === 'partially_dispatched') &&
+          order.outstandingQuantity > 0,
+      );
+      const incomingRows = purchaseOrders.filter(
+        (order) =>
+          (order.status === 'ordered' || order.status === 'partially_received') &&
+          order.outstandingQuantity > 0,
+      );
+
+      const recentlyConfirmedOrders = state.orderEvents
+        .filter((event) => event.action === 'confirmed' || event.action === 'ordered')
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 5)
+        .map((event) => {
+          if (event.orderKind === 'sales_order') {
+            const order = state.salesOrders.find((item) => item.id === event.orderId);
+            const buyer = state.buyers.find((item) => item.id === order?.buyerId);
+            return {
+              id: event.orderId,
+              kind: 'sales_order' as const,
+              reference: order?.reference ?? '—',
+              partyName: buyer?.name ?? 'Unknown customer',
+              confirmedAt: event.createdAt,
+            };
+          }
+          const order = state.purchaseOrders.find((item) => item.id === event.orderId);
+          const supplier = state.suppliers.find((item) => item.id === order?.supplierId);
+          return {
+            id: event.orderId,
+            kind: 'purchase_order' as const,
+            reference: order?.reference ?? '—',
+            partyName: supplier?.name ?? 'Unknown supplier',
+            confirmedAt: event.createdAt,
+          };
+        });
+
       return {
         totalProducts: state.products.length,
         totalStock: warehouseStock.reduce((sum, warehouse) => sum + warehouse.quantity, 0),
         draftCount: state.transactions.filter((transaction) => transaction.status === 'draft').length,
         warehouseStock,
         lowStock,
+        incoming: {
+          totalQuantity: incomingRows.reduce((sum, order) => sum + order.outstandingQuantity, 0),
+          orderCount: incomingRows.length,
+          lines: incomingRows.map((order) => ({
+            purchaseOrderId: order.id,
+            reference: order.reference,
+            supplierName: order.supplierName,
+            expectedDeliveryDate: order.expectedDeliveryDate,
+            warehouseCode: order.destinationWarehouseCode,
+            status: order.status,
+            lineCount: order.lineCount,
+            outstandingQuantity: order.outstandingQuantity,
+          })),
+        },
+        outgoing: {
+          totalQuantity: outgoingRows.reduce((sum, order) => sum + order.outstandingQuantity, 0),
+          orderCount: outgoingRows.length,
+          lines: outgoingRows.map((order) => ({
+            salesOrderId: order.id,
+            reference: order.reference,
+            buyerName: order.buyerName,
+            expectedDispatchDate: order.expectedDispatchDate,
+            warehouseCode: order.sourceWarehouseCode,
+            status: order.status,
+            lineCount: order.lineCount,
+            outstandingQuantity: order.outstandingQuantity,
+          })),
+        },
+        pendingSalesOrders: salesOrders.filter(
+          (order) => order.status === 'draft' || order.status === 'pending_confirmation',
+        ).length,
+        pendingPurchaseOrders: purchaseOrders.filter(
+          (order) => order.status === 'draft' || order.status === 'pending_confirmation',
+        ).length,
+        recentlyConfirmedOrders,
         recentTransactions,
         recentMovements,
       };

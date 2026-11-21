@@ -31,3 +31,19 @@ export function normalizeCode(value: string): string {
 export function looseCode(value: string): string {
   return value.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
+
+/**
+ * Search-only comparison key: ignores case, spaces, hyphens and punctuation so
+ * "OE-12345", "OE12345" and "OE 12345" all resolve to the same identifier.
+ * Stored values are never changed — only the comparison uses this form.
+ */
+export function normalizeSearch(value: string): string {
+  return value.toUpperCase().replace(/[\s\-_./]+/g, '');
+}
+
+/** True when the query is an exact normalized match for a stored identifier. */
+export function matchesIdentifier(query: string, stored: string): boolean {
+  const normalizedQuery = normalizeSearch(query);
+  return normalizedQuery.length > 0 && normalizeSearch(stored) === normalizedQuery;
+}
+

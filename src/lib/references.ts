@@ -18,3 +18,15 @@ export function buildReference(type: TransactionType, year: number, sequence: nu
 export function referenceYear(transactionDate: string): number {
   return Number(transactionDate.slice(0, 4));
 }
+
+/** Order references are separate sequences from stock transactions. */
+export const orderReferencePrefix = { sales_order: 'SO', purchase_order: 'PO' } as const;
+
+export function buildOrderReference(
+  kind: keyof typeof orderReferencePrefix,
+  year: number,
+  sequence: number,
+): string {
+  return `${orderReferencePrefix[kind]}-${year}-${String(sequence).padStart(4, '0')}`;
+}
+

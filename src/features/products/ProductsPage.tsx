@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Package, Pencil, Plus, Search, Upload, X } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { FileText, Package, Pencil, Plus, Search, Upload, X } from 'lucide-react';
 import type { ProductRecord } from '@/types/domain';
 import { useAppData } from '@/state/AppDataContext';
 import { useAsync } from '@/hooks/useAsync';
 import { formatNumber } from '@/lib/format';
-import { normalizeCode } from '@/lib/errors';
+import { normalizeCode, normalizeSearch } from '@/lib/errors';
 import { PageHeader, Card, LoadingState, InlineError, EmptyState } from '@/components/ui/Layout';
 import { DataTable, type Column } from '@/components/ui/DataTable';
 import { Button } from '@/components/ui/Button';
@@ -27,6 +27,7 @@ export function ProductsPage() {
     return { products, identifierTypes, suppliers };
   }, []);
 
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [search, setSearch] = useState(() => searchParams.get('q') ?? '');
   const [brand, setBrand] = useState('');
@@ -62,15 +63,15 @@ export function ProductsPage() {
         product.descriptionSpanish ?? '',
         product.descriptionFrench ?? '',
         product.brand ?? '',
+        product.category ?? '',
         product.applicationBrand ?? '',
         product.applicationModel ?? '',
         ...product.identifiers.map((identifier) => identifier.value),
         ...product.suppliers.map((link) => `${link.supplierPartNo} ${link.supplierName}`),
-      ]
-        .join(' ')
-        .toUpperCase();
+      ];
 
-      return haystack.includes(query);
+      // Separator-insensitive: OE-12345, OE12345 and OE 12345 all match.
+      return haystack.some((value) => normalizeSearch(value).includes(normalizeSearch(query)));
     });
   }, [products, search, brand, supplierId, showArchived]);
 
@@ -244,6 +245,17 @@ export function ProductsPage() {
         description="One record per distinct component. Identifiers and supplier codes resolve back to the same product."
         actions={
           <>
+            <Button
+              variant="secondary"
+              icon={<FileText className="h-3.5 w-3.5" />}
+              onClick={() =>
+                navigate(
+                  search ? `/products/catalogue?q=${encodeURIComponent(search)}` : '/products/catalogue',
+                )
+              }
+            >
+              Catalogue PDF
+            </Button>
             <Button
               variant="secondary"
               icon={<Upload className="h-3.5 w-3.5" />}

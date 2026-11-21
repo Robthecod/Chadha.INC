@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HERO Auto Spare Parts | Logo Reveal</title>
+<style>
+  :root { --hero-red:#ed1c24; --hero-yellow:#fff500; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; width:100%; min-height:100%; background:#fff; }
+  body { min-height:100vh; display:grid; place-items:center; overflow:hidden; font-family:Arial,sans-serif; }
+  .stage { width:min(100vw, 1440px); aspect-ratio: 1440 / 1024; position:relative; display:grid; place-items:center; }
+  svg { width:100%; height:100%; overflow:visible; }
+  .diamond-fill { fill:var(--hero-yellow); opacity:0; animation: fillIn .55s ease-out 2s forwards; }
+  .diamond-line { fill:none; stroke:var(--hero-red); stroke-width:13; stroke-linejoin:round; stroke-linecap:round; stroke-dasharray:4200; stroke-dashoffset:4200; opacity:.18; animation: draw 1.05s cubic-bezier(.62,0,.28,1) .28s forwards; }
+  .hero-word { fill:var(--hero-red); opacity:0; transform-origin:center; animation: wordIn .55s cubic-bezier(.2,.8,.2,1) 1.02s forwards; }
+  .tagline { fill:var(--hero-red); opacity:0; animation: taglineIn .45s ease-out 1.5s forwards; }
+  .sweep { opacity:0; transform:translateX(-1000px); animation: sweep 1.05s ease-in-out 2.45s forwards; }
+  .final-glint { opacity:0; animation: glint .55s ease-out 2.55s forwards; }
+  .replay { position:fixed; right:22px; bottom:20px; border:1px solid #ddd; background:#fff; color:#333; border-radius:999px; padding:10px 15px; font-size:13px; cursor:pointer; box-shadow:0 3px 14px #00000012; }
+  .replay:hover { background:#f7f7f7; }
+  @keyframes draw { 0%{stroke-dashoffset:4200;opacity:.18} 100%{stroke-dashoffset:0;opacity:1} }
+  @keyframes fillIn { from{opacity:0} to{opacity:1} }
+  @keyframes wordIn { 0%{opacity:0;transform:translateY(12px) scale(.97)} 100%{opacity:1;transform:translateY(0) scale(1)} }
+  @keyframes taglineIn { from{opacity:0;transform:translateY(5px)} to{opacity:1;transform:translateY(0)} }
+  @keyframes sweep { 0%{opacity:0;transform:translateX(-1000px)} 18%{opacity:.9} 75%{opacity:.7} 100%{opacity:0;transform:translateX(1100px)} }
+  @keyframes glint { 0%{opacity:0} 40%{opacity:.55} 100%{opacity:0} }
+  @media (prefers-reduced-motion:reduce) { *,*::before,*::after { animation-duration:.01ms !important; animation-delay:0ms !important; } .diamond-fill{opacity:1}.diamond-line,.hero-word,.tagline{opacity:1;stroke-dashoffset:0} }
+</style>
+</head>
+<body>
+<main class="stage" aria-label="HERO Auto Spare Parts animated logo reveal">
+<svg id="logo" viewBox="0 0 1440 1024" role="img" aria-labelledby="title desc">
+  <title id="title">HERO Auto Spare Parts</title>
+  <desc id="desc">A red HERO wordmark and AUTO SPARE PARTS tagline inside a yellow diamond with a red outline.</desc>
+  <defs>
+    <clipPath id="diamondClip"><polygon points="720,18 1395,512 720,1006 45,512"/></clipPath>
+    <linearGradient id="shine" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".48" stop-color="#fff" stop-opacity=".05"/>
+      <stop offset=".53" stop-color="#fff" stop-opacity=".95"/>
+      <stop offset=".58" stop-color="#fff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <polygon class="diamond-fill" points="720,18 1395,512 720,1006 45,512"/>
+  <polygon class="diamond-line" points="720,18 1395,512 720,1006 45,512"/>
+  <g class="hero-word" text-anchor="middle">
+    <text x="720" y="590" font-family="Georgia, 'Times New Roman', serif" font-size="292" font-weight="900" letter-spacing="-13">HERO</text>
+    <text x="1080" y="375" font-family="Georgia, 'Times New Roman', serif" font-size="42" font-weight="700">®</text>
+  </g>
+  <text class="tagline" x="720" y="662" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="52" font-weight="700" letter-spacing="2">AUTO SPARE PARTS</text>
+  <g clip-path="url(#diamondClip)">
+    <rect class="sweep" x="-500" y="0" width="430" height="1024" fill="url(#shine)" transform="skewX(-18)"/>
+  </g>
+  <polygon class="final-glint" points="720,18 1395,512 720,1006 45,512" fill="none" stroke="#fff" stroke-width="3" opacity="0"/>
+</svg>
+</main>
+<button class="replay" type="button" onclick="replayAnimation()">Replay animation</button>
+<script>
+function replayAnimation(){
+  const old=document.getElementById('logo');
+  const clone=old.cloneNode(true);
+  old.replaceWith(clone);
+}
+</script>
+</body>
+</html>

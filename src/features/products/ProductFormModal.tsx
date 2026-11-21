@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ImagePlus, Plus, Trash2 } from 'lucide-react';
+import { ImagePlus, Plus, Star, Trash2 } from 'lucide-react';
 import type { ZodIssue } from 'zod';
 import type { IdentifierType, ProductRecord, ProductInput, Supplier } from '@/types/domain';
 import { productSchema } from '@/lib/validation';
@@ -22,6 +22,11 @@ interface SupplierRow {
   isPreferred: boolean;
 }
 
+interface ImageRow {
+  url: string;
+  isMaster: boolean;
+}
+
 interface FormState {
   code: string;
   descriptionEnglish: string;
@@ -30,16 +35,36 @@ interface FormState {
   applicationBrand: string;
   applicationModel: string;
   remarks: string;
-  photoUrl: string;
+  category: string;
   unit: string;
   brand: string;
   vendor: string;
   lowStockThreshold: string;
+  length: string;
+  breadth: string;
+  height: string;
+  dimensionUnit: 'in' | 'cm';
+  weight: string;
+  weightUnit: 'kg' | 'lb' | 't';
+  images: ImageRow[];
   identifiers: IdentifierRow[];
   suppliers: SupplierRow[];
 }
 
 const units = ['PCS', 'SET', 'PAIR', 'KIT', 'BOX', 'LTR', 'MTR'];
+const dimensionUnits: { value: 'in' | 'cm'; label: string }[] = [
+  { value: 'cm', label: 'Centimetres (cm)' },
+  { value: 'in', label: 'Inches' },
+];
+const weightUnits: { value: 'kg' | 'lb' | 't'; label: string }[] = [
+  { value: 'kg', label: 'Kilograms (kg)' },
+  { value: 'lb', label: 'Pounds (lbs)' },
+  { value: 't', label: 'Tonnes (t)' },
+];
+
+const measure = (value: number | null): string => (value === null ? '' : String(value));
+const numberOrNull = (value: string): number | null =>
+  value.trim() === '' ? null : Number(value);
 
 function blankForm(identifierTypes: IdentifierType[]): FormState {
   return {
@@ -50,11 +75,18 @@ function blankForm(identifierTypes: IdentifierType[]): FormState {
     applicationBrand: '',
     applicationModel: '',
     remarks: '',
-    photoUrl: '',
+    category: '',
     unit: 'PCS',
     brand: '',
     vendor: '',
-    lowStockThreshold: '10',
+    lowStockThreshold: '0',
+    length: '',
+    breadth: '',
+    height: '',
+    dimensionUnit: 'cm',
+    weight: '',
+    weightUnit: 'kg',
+    images: [],
     identifiers: identifierTypes.length
       ? [{ typeKey: identifierTypes[0].key, value: '' }]
       : [],
@@ -71,11 +103,23 @@ function fromProduct(product: ProductRecord): FormState {
     applicationBrand: product.applicationBrand ?? '',
     applicationModel: product.applicationModel ?? '',
     remarks: product.remarks ?? '',
-    photoUrl: product.photoUrl ?? '',
+    category: product.category ?? '',
     unit: product.unit,
     brand: product.brand ?? '',
     vendor: product.vendor ?? '',
     lowStockThreshold: String(product.lowStockThreshold),
+    length: measure(product.lengthValue),
+    breadth: measure(product.breadthValue),
+    height: measure(product.heightValue),
+    dimensionUnit: product.dimensionUnit,
+    weight: measure(product.weightValue),
+    weightUnit: product.weightUnit,
+    images:
+      product.images.length > 0
+        ? product.images.map((image) => ({ url: image.url, isMaster: image.isMaster }))
+        : product.photoUrl
+          ? [{ url: product.photoUrl, isMaster: true }]
+          : [],
     identifiers: product.identifiers.map((identifier) => ({
       typeKey: identifier.typeKey,
       value: identifier.value,
@@ -118,6 +162,7 @@ export function ProductFormModal({
   const [formError, setFormError] = useState<string | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [imageUrlDraft, setImageUrlDraft] = useState('');
   const photoInputRef = useRef<HTMLInputElement>(null);
   const pendingPhotos = useRef<Set<string>>(new Set());
 
@@ -128,6 +173,7 @@ export function ProductFormModal({
     setFormError(null);
     setPhotoError(null);
     setPhotoBusy(false);
+    setImageUrlDraft('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, product]);
 
@@ -149,8 +195,11 @@ export function ProductFormModal({
     try {
       const url = await uploadProductPhoto(file);
       pendingPhotos.current.add(url);
-      update('photoUrl', url);
-      setErrors((current) => ({ ...current, photoUrl: '' }));
+      setForm((current) => ({
+        ...current,
+        images: [...current.images, { url, isMaster: current.images.length === 0 }],
+      }));
+      setErrors((current) => ({ ...current, images: '' }));
     } catch (error) {
       setPhotoError(errorMessage(error));
     } finally {
@@ -159,10 +208,44 @@ export function ProductFormModal({
     }
   };
 
-  const removePhoto = () => {
-    update('photoUrl', '');
+  const removeImage = (url: string) => {
+    setForm((current) => {
+      const remaining = current.images.filter((image) => image.url !== url);
+      const hadMaster = current.images.some((image) => image.url === url && image.isMaster);
+      const images = remaining.map((image, index) => ({
+        ...image,
+        isMaster: hadMaster ? index === 0 : image.isMaster,
+      }));
+      return { ...current, images };
+    });
+    if (isLocalProductPhoto(url)) void deleteProductPhoto(url);
+    pendingPhotos.current.delete(url);
     setPhotoError(null);
-    setErrors((current) => ({ ...current, photoUrl: '' }));
+  };
+
+  const addImageUrl = () => {
+    const url = imageUrlDraft.trim();
+    if (!/^https?:\/\//i.test(url) && !url.startsWith('data:image/')) {
+      setPhotoError('Enter an http(s) image URL, or upload a file instead.');
+      return;
+    }
+    if (form.images.some((image) => image.url === url)) {
+      setPhotoError('That image is already attached to this product.');
+      return;
+    }
+    setForm((current) => ({
+      ...current,
+      images: [...current.images, { url, isMaster: current.images.length === 0 }],
+    }));
+    setImageUrlDraft('');
+    setPhotoError(null);
+  };
+
+  const setMasterImage = (url: string) => {
+    setForm((current) => ({
+      ...current,
+      images: current.images.map((image) => ({ ...image, isMaster: image.url === url })),
+    }));
   };
 
   const submit = async () => {
@@ -176,11 +259,20 @@ export function ProductFormModal({
       applicationBrand: form.applicationBrand || null,
       applicationModel: form.applicationModel || null,
       remarks: form.remarks || null,
-      photoUrl: form.photoUrl || null,
+      category: form.category || null,
+      photoUrl: form.images.find((image) => image.isMaster)?.url ?? form.images[0]?.url ?? null,
       unit: form.unit,
       brand: form.brand || null,
       vendor: form.vendor || null,
-      lowStockThreshold: Number(form.lowStockThreshold),
+      lowStockThreshold:
+        form.lowStockThreshold.trim() === '' ? 0 : Number(form.lowStockThreshold),
+      lengthValue: numberOrNull(form.length),
+      breadthValue: numberOrNull(form.breadth),
+      heightValue: numberOrNull(form.height),
+      dimensionUnit: form.dimensionUnit,
+      weightValue: numberOrNull(form.weight),
+      weightUnit: form.weightUnit,
+      images: form.images.map((image) => ({ url: image.url, isMaster: image.isMaster })),
       identifiers: form.identifiers
         .filter((row) => row.value.trim().length > 0)
         .map((row) => ({ typeKey: row.typeKey, value: row.value })),
@@ -204,14 +296,12 @@ export function ProductFormModal({
     setBusy(true);
     try {
       const saved = await db.saveProduct(parsed.data, product?.id);
-      if (
-        product?.photoUrl &&
-        product.photoUrl !== saved.photoUrl &&
-        isLocalProductPhoto(product.photoUrl)
-      ) {
-        void deleteProductPhoto(product.photoUrl);
-      }
-      if (saved.photoUrl) pendingPhotos.current.delete(saved.photoUrl);
+      const keptUrls = new Set(saved.images.map((image) => image.url));
+      const droppedUrls = (product?.images ?? [])
+        .map((image) => image.url)
+        .filter((url) => !keptUrls.has(url) && isLocalProductPhoto(url));
+      droppedUrls.forEach((url) => void deleteProductPhoto(url));
+      saved.images.forEach((image) => pendingPhotos.current.delete(image.url));
       toast.success(
         product ? 'Product updated' : 'Product created',
         `${saved.code} · ${saved.descriptionEnglish}`,
@@ -342,6 +432,19 @@ export function ProductFormModal({
               />
             </Field>
             <Field
+              label="Category"
+              htmlFor="category"
+              error={errors.category}
+              hint="Groups the product for the transactions filter and the PDF catalogue."
+            >
+              <Input
+                id="category"
+                value={form.category}
+                onChange={(event) => update('category', event.target.value)}
+                placeholder="Brakes"
+              />
+            </Field>
+            <Field
               label="Vendor"
               htmlFor="vendor"
               error={errors.vendor}
@@ -372,66 +475,98 @@ export function ProductFormModal({
               />
             </Field>
             <Field
-              label="Product photo"
-              htmlFor="photoUrl"
-              error={photoError ?? errors.photoUrl}
-              hint="JPG, PNG or WebP. Uploads are resized to 1600px and saved in this workspace."
+              label="Product images"
+              htmlFor="photoFile"
+              error={photoError ?? errors.images}
+              hint="Add as many pictures as you need. The starred image is the master shown everywhere in the ERP and in PDF exports."
               className="sm:col-span-2"
             >
-              <div className="flex flex-col gap-3 rounded-lg border border-slate-200 p-3 sm:flex-row sm:items-center">
-                <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                  {form.photoUrl ? (
-                    <img
-                      src={form.photoUrl}
-                      alt={form.code ? `${form.code} product` : 'Product photo'}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <ImagePlus className="h-7 w-7 text-slate-300" aria-hidden />
-                  )}
-                </div>
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="secondary"
-                      icon={<ImagePlus className="h-3.5 w-3.5" />}
-                      loading={photoBusy}
-                      onClick={() => photoInputRef.current?.click()}
-                    >
-                      {form.photoUrl ? 'Replace photo' : 'Upload photo'}
-                    </Button>
-                    {form.photoUrl ? (
-                      <Button variant="ghost" icon={<Trash2 className="h-3.5 w-3.5" />} onClick={removePhoto}>
-                        Remove
-                      </Button>
-                    ) : null}
-                    <input
-                      ref={photoInputRef}
-                      id="photoFile"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                      className="sr-only"
-                      onChange={(event) => {
-                        const input = event.currentTarget;
-                        void choosePhoto(input.files?.[0], input);
-                      }}
-                    />
-                  </div>
-                  <Input
-                    id="photoUrl"
-                    value={form.photoUrl}
+              <div className="space-y-3 rounded-lg border border-slate-200 p-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    variant="secondary"
+                    icon={<ImagePlus className="h-3.5 w-3.5" />}
+                    loading={photoBusy}
+                    onClick={() => photoInputRef.current?.click()}
+                  >
+                    Add image
+                  </Button>
+                  <input
+                    ref={photoInputRef}
+                    id="photoFile"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                    className="sr-only"
                     onChange={(event) => {
-                      update('photoUrl', event.target.value);
-                      setPhotoError(null);
+                      const input = event.currentTarget;
+                      void choosePhoto(input.files?.[0], input);
                     }}
-                    placeholder="https://… or upload a JPG above"
-                    disabled={photoBusy}
                   />
-                  <p className="text-[13px] leading-snug text-slate-500">
-                    You can also paste an existing image URL. Removing a photo also deletes the
-                    local upload.
+                  <p className="text-[13px] text-slate-500">
+                    {form.images.length === 0
+                      ? 'No images yet'
+                      : `${form.images.length} image${form.images.length === 1 ? '' : 's'}`}
                   </p>
                 </div>
+
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    aria-label="Image URL"
+                    value={imageUrlDraft}
+                    onChange={(event) => setImageUrlDraft(event.target.value)}
+                    placeholder="…or add an existing image URL"
+                  />
+                  <Button variant="secondary" onClick={addImageUrl} disabled={!imageUrlDraft.trim()}>
+                    Add URL
+                  </Button>
+                </div>
+
+                {form.images.length === 0 ? (
+                  <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-slate-300 text-slate-500">
+                    <ImagePlus className="h-6 w-6" aria-hidden />
+                  </div>
+                ) : (
+                  <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {form.images.map((image) => (
+                      <li
+                        key={image.url}
+                        className={
+                          image.isMaster
+                            ? 'overflow-hidden rounded-lg border border-accent-500'
+                            : 'overflow-hidden rounded-lg border border-slate-200'
+                        }
+                      >
+                        <div className="relative aspect-square bg-slate-50">
+                          <img src={image.url} alt="" className="h-full w-full object-cover" />
+                          {image.isMaster ? (
+                            <span className="absolute left-2 top-2 rounded border border-accent-200 bg-accent-50 px-1.5 py-0.5 text-[13px] font-medium text-accent-800">
+                              Master
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="flex items-center justify-between gap-1 p-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={image.isMaster}
+                            icon={<Star className="h-3.5 w-3.5" />}
+                            onClick={() => setMasterImage(image.url)}
+                          >
+                            {image.isMaster ? 'Master image' : 'Set master'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Remove image"
+                            onClick={() => removeImage(image.url)}
+                          >
+                            <Trash2 className="h-4 w-4 text-slate-500" />
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </Field>
             <Field label="Remarks" htmlFor="remarks" error={errors.remarks} className="sm:col-span-2">
@@ -441,6 +576,94 @@ export function ProductFormModal({
                 onChange={(event) => update('remarks', event.target.value)}
                 rows={3}
               />
+            </Field>
+          </div>
+        </section>
+
+        <section>
+          <h3 className="mb-1 text-[13px] font-semibold text-slate-500">Dimensions & weight</h3>
+          <p className="mb-3 text-[13px] text-slate-500">
+            Optional. Values are stored exactly with the unit you choose and shown in the PDF
+            catalogue.
+          </p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Field label="Length" htmlFor="lengthValue" error={errors.lengthValue}>
+              <Input
+                id="lengthValue"
+                type="number"
+                min={0}
+                step="any"
+                inputMode="decimal"
+                value={form.length}
+                onChange={(event) => update('length', event.target.value)}
+                invalid={Boolean(errors.lengthValue)}
+              />
+            </Field>
+            <Field label="Breadth" htmlFor="breadthValue" error={errors.breadthValue}>
+              <Input
+                id="breadthValue"
+                type="number"
+                min={0}
+                step="any"
+                inputMode="decimal"
+                value={form.breadth}
+                onChange={(event) => update('breadth', event.target.value)}
+                invalid={Boolean(errors.breadthValue)}
+              />
+            </Field>
+            <Field label="Height" htmlFor="heightValue" error={errors.heightValue}>
+              <Input
+                id="heightValue"
+                type="number"
+                min={0}
+                step="any"
+                inputMode="decimal"
+                value={form.height}
+                onChange={(event) => update('height', event.target.value)}
+                invalid={Boolean(errors.heightValue)}
+              />
+            </Field>
+            <Field label="Dimension unit" htmlFor="dimensionUnit" error={errors.dimensionUnit}>
+              <Select
+                id="dimensionUnit"
+                value={form.dimensionUnit}
+                onChange={(event) =>
+                  update('dimensionUnit', event.target.value as FormState['dimensionUnit'])
+                }
+              >
+                {dimensionUnits.map((unit) => (
+                  <option key={unit.value} value={unit.value}>
+                    {unit.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Weight" htmlFor="weightValue" error={errors.weightValue}>
+              <Input
+                id="weightValue"
+                type="number"
+                min={0}
+                step="any"
+                inputMode="decimal"
+                value={form.weight}
+                onChange={(event) => update('weight', event.target.value)}
+                invalid={Boolean(errors.weightValue)}
+              />
+            </Field>
+            <Field label="Weight unit" htmlFor="weightUnit" error={errors.weightUnit}>
+              <Select
+                id="weightUnit"
+                value={form.weightUnit}
+                onChange={(event) =>
+                  update('weightUnit', event.target.value as FormState['weightUnit'])
+                }
+              >
+                {weightUnits.map((unit) => (
+                  <option key={unit.value} value={unit.value}>
+                    {unit.label}
+                  </option>
+                ))}
+              </Select>
             </Field>
           </div>
         </section>

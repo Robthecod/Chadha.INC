@@ -127,6 +127,33 @@ export interface SeedProduct {
   suppliers: { supplierKey: string; supplierPartNo: string; isPreferred?: boolean }[];
 }
 
+/**
+ * Catalogue grouping used by the Transactions category filter and PDF export.
+ * Explicit per product: never inferred from the description at runtime.
+ */
+export const seedProductCategories: Record<string, string> = {
+  'ACM-BRK-0101': 'Brakes',
+  'ACM-BRK-0102': 'Brakes',
+  'ACM-BRK-0103': 'Brakes',
+  'ACM-FLT-0104': 'Filters',
+  'ACM-FLT-0105': 'Filters',
+  'ACM-FLT-0106': 'Filters',
+  'ACM-CLT-0107': 'Clutch Components',
+  'ACM-CLT-0108': 'Clutch Components',
+  'ACM-BRG-0109': 'Bearings',
+  'ACM-BRG-0110': 'Bearings',
+  'ACM-SUS-0111': 'Suspension',
+  'ACM-SUS-0112': 'Suspension',
+  'ACM-STR-0113': 'Steering',
+  'ACM-ENG-0114': 'Engine',
+  'ACM-ENG-0115': 'Engine',
+  'ACM-ELC-0116': 'Electrical',
+  'ACM-ELC-0117': 'Electrical',
+  'ACM-HYD-0118': 'Hydraulic',
+  'ACM-ENG-0119': 'Engine',
+  'ACM-ENG-0120': 'Engine',
+};
+
 export const seedProducts: SeedProduct[] = [
   {
     code: 'ACM-BRK-0101',

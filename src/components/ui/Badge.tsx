@@ -41,7 +41,9 @@ export function Badge({
 
 const statusTones: Record<TransactionStatus, Tone> = {
   draft: 'neutral',
+  partially_received: 'warning',
   received: 'success',
+  partially_dispatched: 'warning',
   dispatched: 'info',
   completed: 'success',
   cancelled: 'danger',

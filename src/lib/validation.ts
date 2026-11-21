@@ -41,6 +41,30 @@ export const productSupplierRowSchema = z.object({
   isPreferred: z.boolean().optional(),
 });
 
+/** Product pictures are either uploaded into the workspace or an external URL. */
+export const productImageSchema = z.object({
+  url: z
+    .string()
+    .trim()
+    .min(1, 'Choose an image')
+    .max(500)
+    .refine(
+      (v) =>
+        /^https?:\/\//.test(v) ||
+        v.startsWith('data:image/') ||
+        /^\/__local-data\/photos\/[A-Za-z0-9-]+\.(jpg|jpeg|png|webp)$/.test(v),
+      'Use an http(s) URL or upload an image',
+    ),
+  isMaster: z.boolean().optional(),
+});
+
+const optionalMeasure = z
+  .union([z.number(), z.null()])
+  .optional()
+  .transform((v) => (v === null || v === undefined ? null : v))
+  .refine((v) => v === null || (Number.isFinite(v) && v >= 0), 'Enter a positive number')
+  .refine((v) => v === null || v <= 1_000_000, 'Value is too large');
+
 export const productSchema = z
   .object({
     code,
@@ -62,6 +86,7 @@ export const productSchema = z
           /^\/__local-data\/photos\/[A-Za-z0-9-]+\.(jpg|jpeg|png|webp)$/.test(v),
         'Use an http(s) URL or upload a photo',
       ),
+    category: optionalText(80),
     unit: z.string().trim().min(1, 'Enter a unit').max(40, '40 characters maximum'),
     brand: optionalText(120),
     vendor: optionalText(120),
@@ -70,6 +95,13 @@ export const productSchema = z
       .int('Whole numbers only')
       .min(0, 'Cannot be negative')
       .max(1_000_000),
+    lengthValue: optionalMeasure,
+    breadthValue: optionalMeasure,
+    heightValue: optionalMeasure,
+    dimensionUnit: z.enum(['in', 'cm']).default('in'),
+    weightValue: optionalMeasure,
+    weightUnit: z.enum(['kg', 'lb', 't']).default('kg'),
+    images: z.array(productImageSchema).max(20, 'Too many images').optional(),
     identifiers: z.array(identifierRowSchema).max(40, 'Too many identifiers'),
     suppliers: z.array(productSupplierRowSchema).max(50, 'Too many suppliers'),
   })
@@ -98,6 +130,28 @@ export const productSchema = z
         });
       }
       seenSuppliers.add(row.supplierId);
+    });
+
+    const images = value.images ?? [];
+    const masterCount = images.filter((image) => image.isMaster).length;
+    if (masterCount > 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['images'],
+        message: 'Choose a single master image',
+      });
+    }
+
+    const seenUrls = new Set<string>();
+    images.forEach((image, index) => {
+      if (seenUrls.has(image.url)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['images', index, 'url'],
+          message: 'Image already attached to this product',
+        });
+      }
+      seenUrls.add(image.url);
     });
   });
 
@@ -230,6 +284,105 @@ export const adjustmentSchema = z
       seen.add(item.productId);
     });
   });
+
+const optionalIsoDate = z
+  .union([z.string().trim(), z.null()])
+  .optional()
+  .transform((v) => (v && v.length > 0 ? v : null))
+  .refine(
+    (v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v),
+    'Use a valid date',
+  )
+  .refine(
+    (v) => v === null || !Number.isNaN(new Date(`${v}T00:00:00`).getTime()),
+    'Use a valid date',
+  );
+
+export const orderLineSchema = z.object({
+  productId: z.string().min(1, 'Choose a product'),
+  quantity: z
+    .number({ error: 'Enter a quantity' })
+    .int('Whole units only')
+    .min(1, 'Quantity must be at least 1')
+    .max(1_000_000),
+  unitPrice: z
+    .union([z.number(), z.null()])
+    .optional()
+    .transform((v) => (v === null || v === undefined || Number.isNaN(v) ? null : v))
+    .refine((v) => v === null || (Number.isFinite(v) && v >= 0), 'Price cannot be negative'),
+});
+
+function orderItems() {
+  return z
+    .array(orderLineSchema)
+    .min(1, 'Add at least one product line')
+    .max(200, 'An order cannot have more than 200 lines');
+}
+
+export const salesOrderSchema = z
+  .object({
+    buyerId: z.string().min(1, 'Select the customer'),
+    orderDate: isoDate,
+    expectedDispatchDate: optionalIsoDate,
+    sourceWarehouseId: z.string().nullable().optional(),
+    customerReference: optionalText(80),
+    terms: optionalText(2000),
+    deliveryDetails: optionalText(2000),
+    notes: optionalText(2000),
+    items: orderItems(),
+  })
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.items.forEach((item, index) => {
+      if (seen.has(item.productId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['items', index, 'productId'],
+          message: 'Product already on this order (combine the quantities)',
+        });
+      }
+      seen.add(item.productId);
+    });
+  });
+
+export const purchaseOrderSchema = z
+  .object({
+    supplierId: z.string().min(1, 'Select the supplier'),
+    orderDate: isoDate,
+    expectedDeliveryDate: optionalIsoDate,
+    destinationWarehouseId: z.string().nullable().optional(),
+    terms: optionalText(2000),
+    notes: optionalText(2000),
+    items: orderItems(),
+  })
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    value.items.forEach((item, index) => {
+      if (seen.has(item.productId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['items', index, 'productId'],
+          message: 'Product already on this order (combine the quantities)',
+        });
+      }
+      seen.add(item.productId);
+    });
+  });
+
+export const orderMovementSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        productId: z.string().min(1),
+        quantity: z
+          .number({ error: 'Enter a quantity' })
+          .int('Whole units only')
+          .min(1, 'Quantity must be at least 1'),
+      }),
+    )
+    .min(1, 'Enter at least one quantity')
+    .max(200),
+});
 
 export const ALLOWED_DOCUMENT_TYPES = [
   'application/pdf',

@@ -58,9 +58,22 @@ export function toProductRecord(
       quantity: balances.get(`${product.id}:${warehouse.id}`) ?? 0,
     }));
 
+  const images = state.productImages
+    .filter((image) => image.productId === product.id)
+    .sort((a, b) => Number(b.isMaster) - Number(a.isMaster) || a.sortOrder - b.sortOrder)
+    .map((image) => ({
+      id: image.id,
+      productId: image.productId,
+      url: image.url,
+      isMaster: image.isMaster,
+      sortOrder: image.sortOrder,
+      createdAt: image.createdAt,
+    }));
+
   return {
     ...product,
     identifiers,
+    images,
     suppliers,
     stockByWarehouse,
     totalStock: stockByWarehouse.reduce((sum, row) => sum + row.quantity, 0),
