@@ -6,17 +6,20 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'subtle';
 type Size = 'sm' | 'md';
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-ink-900 text-white border border-ink-900 hover:bg-ink-800 hover:border-ink-800',
+  primary:
+    'bg-ink-900 text-white border border-ink-900 shadow-sm hover:bg-ink-800 hover:border-ink-800 hover:shadow-lifted',
   secondary:
-    'bg-white text-slate-700 border border-slate-300 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900',
-  ghost: 'bg-transparent text-slate-600 border border-transparent hover:bg-slate-100 hover:text-slate-900',
-  danger: 'bg-rose-700 text-white border border-rose-700 hover:bg-rose-800 hover:border-rose-800',
-  subtle: 'bg-slate-100 text-slate-700 border border-transparent hover:bg-slate-200',
+    'bg-white text-slate-700 border border-slate-300 shadow-sm hover:border-slate-400 hover:bg-white hover:text-slate-900 hover:shadow-lifted',
+  ghost:
+    'bg-transparent text-slate-600 border border-transparent hover:bg-slate-100 hover:text-slate-900 hover:shadow-sm',
+  danger:
+    'bg-rose-700 text-white border border-rose-700 shadow-sm hover:bg-rose-800 hover:border-rose-800 hover:shadow-lifted',
+  subtle: 'bg-slate-100 text-slate-700 border border-transparent hover:bg-slate-200 hover:shadow-sm',
 };
 
 const sizes: Record<Size, string> = {
-  sm: 'h-8 px-2.5 text-[13px] gap-1.5',
-  md: 'h-9 px-3.5 text-[13px] gap-2',
+  sm: 'h-9 px-3.5 text-[13px] gap-1.5 rounded-lg',
+  md: 'h-10 px-4 text-[13px] gap-2 rounded-xl',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -42,7 +45,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/30 disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-xl font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-500/20 hover:-translate-y-0.5 active:translate-y-0 active:shadow-pressed disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none',
         variants[variant],
         sizes[size],
         className,

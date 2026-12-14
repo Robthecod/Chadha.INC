@@ -97,6 +97,7 @@ export function ExportMenu({
           size="sm"
           disabled={disabled}
           loading={busy !== null}
+          className="rounded-r-none hover:translate-y-0 active:shadow-none"
           icon={<Download className="h-3.5 w-3.5" />}
           onClick={() => void run(preferred.value)}
         >
@@ -109,7 +110,7 @@ export function ExportMenu({
           aria-expanded={open}
           disabled={disabled}
           onClick={() => setOpen((value) => !value)}
-          className="focus-ring -ml-px flex h-8 w-7 items-center justify-center rounded-r-md border border-l-0 border-ink-900 bg-ink-900 text-white hover:bg-ink-800 disabled:opacity-50"
+          className="focus-ring -ml-px flex h-9 w-8 items-center justify-center rounded-r-lg border border-l-0 border-ink-900 bg-ink-900 text-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:bg-ink-800 hover:shadow-lifted active:translate-y-0 active:shadow-pressed disabled:opacity-50"
         >
           <ChevronDown className="h-3.5 w-3.5" />
         </button>

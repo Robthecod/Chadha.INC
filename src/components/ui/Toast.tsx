@@ -28,9 +28,9 @@ interface ToastApi {
 const ToastContext = createContext<ToastApi | null>(null);
 
 const toneStyles: Record<Tone, string> = {
-  success: 'border-emerald-200 bg-white',
-  error: 'border-rose-200 bg-white',
-  info: 'border-slate-200 bg-white',
+  success: 'border-emerald-200 border-l-4 border-l-emerald-500 bg-white',
+  error: 'border-rose-200 border-l-4 border-l-rose-500 bg-white',
+  info: 'border-slate-200 border-l-4 border-l-accent-500 bg-white',
 };
 
 const toneIcon: Record<Tone, ReactNode> = {
@@ -62,7 +62,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-[min(92vw,22rem)] flex-col gap-2">
+      <div className="pointer-events-none fixed bottom-5 right-5 z-[60] flex w-[min(92vw,23rem)] flex-col-reverse gap-3">
         {toasts.map((toast) => (
           <ToastCard key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
         ))}
@@ -81,21 +81,21 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: () => vo
     <div
       role="status"
       className={cn(
-        'pointer-events-auto flex items-start gap-2.5 rounded-lg border p-3 shadow-pop',
+        'toast-in pointer-events-auto flex items-start gap-3 rounded-2xl border p-4 shadow-pop',
         toneStyles[toast.tone],
       )}
     >
       <div className="mt-0.5">{toneIcon[toast.tone]}</div>
       <div className="min-w-0 flex-1">
-        <p className="text-[13px] font-medium text-slate-900">{toast.title}</p>
+        <p className="text-[13px] font-semibold text-slate-900">{toast.title}</p>
         {toast.description ? (
-          <p className="mt-0.5 text-[13px] leading-relaxed text-slate-600">{toast.description}</p>
+          <p className="mt-1 text-[13px] leading-relaxed text-slate-600">{toast.description}</p>
         ) : null}
       </div>
       <button
         type="button"
         onClick={onDismiss}
-        className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-600"
+        className="rounded-lg p-1 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-700 active:scale-95"
         aria-label="Dismiss notification"
       >
         <X className="h-3.5 w-3.5" />

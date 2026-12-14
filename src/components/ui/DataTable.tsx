@@ -99,19 +99,19 @@ export function DataTable<T>({
                       type="button"
                       onClick={() => toggleSort(column.key)}
                       className={cn(
-                        'inline-flex items-center gap-1 transition-colors hover:text-slate-700',
-                        isActive && 'text-slate-800',
+                        'group -mx-2 inline-flex items-center gap-1.5 rounded-full px-2 py-1 uppercase tracking-[0.08em] transition-all duration-150 hover:bg-slate-200/60 hover:text-slate-900 active:scale-[0.97]',
+                        isActive ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500',
                       )}
                     >
                       {column.header}
                       {isActive ? (
                         sort?.dir === 'asc' ? (
-                          <ArrowUp className="h-3 w-3" />
+                          <ArrowUp className="h-3.5 w-3.5 text-accent-600" />
                         ) : (
-                          <ArrowDown className="h-3 w-3" />
+                          <ArrowDown className="h-3.5 w-3.5 text-accent-600" />
                         )
                       ) : (
-                        <ChevronsUpDown className="h-3 w-3 opacity-40" />
+                        <ChevronsUpDown className="h-3.5 w-3.5 opacity-40 transition-opacity group-hover:opacity-80" />
                       )}
                     </button>
                   ) : (
@@ -138,10 +138,7 @@ export function DataTable<T>({
               <tr
                 key={getRowKey(row)}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={cn(
-                  'transition-colors',
-                  onRowClick && 'cursor-pointer hover:bg-slate-50/80',
-                )}
+                className={cn(onRowClick && 'row-clickable')}
               >
                 {columns.map((column) => (
                   <td

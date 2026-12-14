@@ -48,37 +48,37 @@ export function Modal({
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-6">
-      <div className="absolute inset-0 bg-ink-950/30" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-ink-950/40 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-pop sm:rounded-2xl',
+          'relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-pop sm:rounded-3xl',
           sizes[size],
         )}
       >
-        <div className="flex items-start justify-between gap-6 border-b border-slate-200 px-6 py-5">
+        <div className="flex items-start justify-between gap-6 border-b border-slate-200 px-7 py-6">
           <div>
-            <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-slate-900">{title}</h2>
+            <h2 className="text-[20px] font-semibold tracking-[-0.02em] text-slate-900">{title}</h2>
             {description ? (
-              <p className="mt-1 text-[13px] leading-relaxed text-slate-500">{description}</p>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-slate-500">{description}</p>
             ) : null}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"
+            className="rounded-lg p-2 text-slate-500 transition-all duration-150 hover:bg-slate-100 hover:text-slate-800 active:scale-95"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">{children}</div>
 
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-6 py-3">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50/80 px-7 py-4">
             {footer}
           </div>
         ) : null}

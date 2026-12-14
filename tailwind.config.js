@@ -43,8 +43,13 @@ export default {
         },
       },
       boxShadow: {
-        card: 'none',
-        pop: '0 18px 48px -18px rgb(11 13 12 / 0.28)',
+        card: '0 1px 2px rgb(11 13 12 / 0.05), 0 10px 28px -18px rgb(11 13 12 / 0.22)',
+        lifted: '0 3px 6px rgb(11 13 12 / 0.07), 0 16px 34px -18px rgb(11 13 12 / 0.3)',
+        pressed: 'inset 0 2px 6px rgb(11 13 12 / 0.16)',
+        pop: '0 28px 64px -24px rgb(11 13 12 / 0.36), 0 10px 24px -14px rgb(11 13 12 / 0.22)',
+      },
+      borderRadius: {
+        '4xl': '1.75rem',
       },
     },
   },

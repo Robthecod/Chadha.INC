@@ -55,7 +55,7 @@
 
 @layer components {
   .surface {
-    @apply rounded-lg border border-slate-200 bg-white;
+    @apply rounded-2xl border border-slate-200 bg-white shadow-card;
   }
 
   .table-base {
@@ -70,11 +70,32 @@
   }
 
   .table-base thead th {
-    @apply whitespace-nowrap border-b border-slate-200 bg-white px-3 py-2.5 text-[12px] font-normal text-slate-500;
+    @apply whitespace-nowrap border-b border-slate-200 bg-slate-50 px-4 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500;
   }
 
   .table-base tbody td {
-    @apply border-b border-slate-100 px-3 py-[13px] align-middle text-slate-700;
+    @apply border-b border-slate-100 px-4 py-4 align-middle text-slate-700;
+  }
+
+  /* Every row answers the pointer, whether or not it opens something. */
+  .table-base tbody tr {
+    @apply transition-colors duration-150;
+  }
+
+  .table-base tbody tr:hover {
+    background-color: rgb(246 247 246 / 0.9);
+  }
+
+  .table-base tbody tr.row-clickable {
+    cursor: pointer;
+  }
+
+  .table-base tbody tr.row-clickable:hover {
+    background-color: rgb(239 247 248 / 0.85);
+  }
+
+  .table-base tbody tr.row-clickable:active {
+    background-color: rgb(217 237 240 / 0.8);
   }
 
   .table-base tbody tr:last-child td {
@@ -82,19 +103,19 @@
   }
 
   .field-label {
-    @apply mb-2 block text-[13px] font-medium text-slate-700;
+    @apply mb-2 block text-[11px] font-semibold uppercase tracking-[0.09em] text-slate-500;
   }
 
   .field-hint {
-    @apply mt-1.5 text-[12px] leading-relaxed text-slate-500;
+    @apply mt-2 text-[12px] leading-relaxed text-slate-500;
   }
 
   .field-error {
-    @apply mt-1.5 text-[12px] font-medium text-rose-700;
+    @apply mt-2 text-[12px] font-semibold text-rose-700;
   }
 
   .focus-ring {
-    @apply outline-none ring-offset-0 focus-visible:border-accent-500 focus-visible:ring-2 focus-visible:ring-accent-500/25;
+    @apply outline-none ring-offset-0 transition-shadow focus-visible:border-accent-500 focus-visible:ring-4 focus-visible:ring-accent-500/20;
   }
 }
 
@@ -141,6 +162,27 @@
   .catalogue-card-media {
     width: 30mm !important;
     height: 30mm !important;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.toast-in {
+  animation: toast-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-in {
+    animation: none;
   }
 }
 
@@ -201,7 +243,8 @@
     background-color: #232829;
   }
 
-  html.dark .bg-slate-50 {
+  html.dark .bg-slate-50,
+  html.dark .bg-slate-50\/80 {
     background-color: #1d2224;
   }
 
@@ -269,14 +312,35 @@
   }
 
   html.dark .table-base thead th {
-    background-color: #171b1d;
+    background-color: #1f2427;
     border-color: #2b3133;
-    color: #98a09d;
+    color: #a8b0ad;
   }
 
   html.dark .table-base tbody td {
     border-color: #24292b;
     color: #ccd1cf;
+  }
+
+  html.dark .table-base tbody tr:hover {
+    background-color: #1e2325;
+  }
+
+  html.dark .table-base tbody tr.row-clickable:hover {
+    background-color: #16333a;
+  }
+
+  html.dark .table-base tbody tr.row-clickable:active {
+    background-color: #1a3d46;
+  }
+
+  html.dark .hover\:bg-accent-50\/40:hover,
+  html.dark .hover\:bg-accent-50\/60:hover {
+    background-color: #123239;
+  }
+
+  html.dark .hover\:bg-slate-200\/60:hover {
+    background-color: #2b3133;
   }
 
   html.dark input::placeholder,
