@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
-import type { Session } from '@supabase/supabase-js';
 import { AlertTriangle, Database, Loader2, RefreshCw } from 'lucide-react';
 import { createAdapter } from '@/data/db';
 import { resetLocalDemo } from '@/data/local/localAdapter';
-import { isSupabaseConfigured, supabase } from '@/data/supabase/client';
 import { errorMessage } from '@/lib/errors';
 import { Button } from '@/components/ui/Button';
 import { ToastProvider } from '@/components/ui/Toast';
@@ -24,28 +22,9 @@ import { OrdersPage } from '@/features/orders/OrdersPage';
 import { BillingPage } from '@/features/billing/BillingPage';
 import { CataloguePage } from '@/features/products/catalogue/CataloguePage';
 import { DataManagementPage } from '@/features/data/DataManagementPage';
-import { LoginPage, type SignInOutcome } from '@/features/auth/LoginPage';
 import { HeroSplash } from '@/features/splash/SplashClient';
 
 type InitState = { status: 'loading' } | { status: 'ready' } | { status: 'error'; message: string };
-
-/**
- * `loading` means Supabase is still restoring a persisted session from the
- * browser. Local workspace mode is always ready because there is no auth backend.
- */
-type AuthState = { status: 'loading' } | { status: 'ready'; session: Session | null };
-
-function friendlyAuthError(message: string): string {
-  const lower = message.toLowerCase();
-  if (lower.includes('invalid login credentials')) return 'Incorrect email or password.';
-  if (lower.includes('email not confirmed')) {
-    return 'This email has not been confirmed yet. Confirm the user in Supabase Auth, then try again.';
-  }
-  if (lower.includes('too many requests') || lower.includes('rate limit')) {
-    return 'Too many sign-in attempts. Wait a moment and try again.';
-  }
-  return message;
-}
 
 function StartupScreen({ label, hint }: { label: string; hint: string }) {
   return (
@@ -64,48 +43,11 @@ function StartupScreen({ label, hint }: { label: string; hint: string }) {
 
 export default function App() {
   const [adapter] = useState(() => createAdapter());
-  const [auth, setAuth] = useState<AuthState>(() =>
-    isSupabaseConfigured ? { status: 'loading' } : { status: 'ready', session: null },
-  );
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<InitState>({ status: 'loading' });
   const [splashDone, setSplashDone] = useState(false);
 
-  // Restore the persisted Supabase session and keep it in sync with sign-in,
-  // sign-out, token refresh and cross-tab auth changes.
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return;
-
-    let active = true;
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      setAuth({ status: 'ready', session });
-    });
-
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (active) setAuth({ status: 'ready', session: data.session });
-      })
-      .catch(() => {
-        if (active) setAuth({ status: 'ready', session: null });
-      });
-
-    return () => {
-      active = false;
-      listener.subscription.unsubscribe();
-    };
-  }, []);
-
-  const session = auth.status === 'ready' ? auth.session : null;
-  const userId = session?.user.id ?? null;
-
-  // Do not touch the cloud database until a session exists: with RLS enabled an
-  // anonymous request would fail. Re-run when the signed-in user changes.
-  useEffect(() => {
-    if (auth.status === 'loading') return;
-    if (isSupabaseConfigured && !userId) return;
-
     let cancelled = false;
     setState({ status: 'loading' });
 
@@ -121,7 +63,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [adapter, attempt, auth.status, userId]);
+  }, [adapter, attempt]);
 
   const retry = useCallback(() => setAttempt((current) => current + 1), []);
 
@@ -134,49 +76,8 @@ export default function App() {
     }
   }, []);
 
-  const handleSignIn = useCallback(
-    async (email: string, password: string): Promise<SignInOutcome> => {
-      if (!supabase) return { ok: false, message: 'Supabase is not configured.' };
-
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) {
-        return { ok: false, message: friendlyAuthError(error.message) };
-      }
-      if (data.session) setAuth({ status: 'ready', session: data.session });
-      return { ok: true };
-    },
-    [],
-  );
-
-  const handleSignOut = useCallback(async () => {
-    if (!supabase) return;
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      // The server may be unreachable; still drop the local session so the
-      // workspace does not remain open on this device.
-      await supabase.auth.signOut({ scope: 'local' });
-    }
-    setAuth({ status: 'ready', session: null });
-    window.location.hash = '#/';
-  }, []);
-
-  if (auth.status === 'loading') {
-    return (
-      <StartupScreen label="Restoring your Supabase session…" hint="Supabase cloud" />
-    );
-  }
-
-  if (isSupabaseConfigured && !session) {
-    return <LoginPage onSignIn={handleSignIn} />;
-  }
-
   if (state.status === 'loading') {
-    return (
-      <StartupScreen
-        label="Opening the workspace…"
-        hint={adapter.mode === 'local' ? 'Local workspace' : 'Supabase cloud'}
-      />
-    );
+    return <StartupScreen label="Opening the workspace…" hint="Local workspace" />;
   }
 
   if (state.status === 'error') {
@@ -195,31 +96,15 @@ export default function App() {
             <Button variant="primary" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={retry}>
               Try again
             </Button>
-            {adapter.mode === 'local' ? (
-              <Button variant="secondary" icon={<Database className="h-3.5 w-3.5" />} onClick={resetDemo}>
-                Reset demo data
-              </Button>
-            ) : (
-              <Button variant="secondary" onClick={() => void handleSignOut()}>
-                Sign out
-              </Button>
-            )}
+            <Button variant="secondary" icon={<Database className="h-3.5 w-3.5" />} onClick={resetDemo}>
+              Reset demo data
+            </Button>
           </div>
 
-          {adapter.mode === 'local' ? (
-            <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] leading-relaxed text-amber-800">
-              Resetting rebuilds the fictional sample data. Any products, transactions or documents
-              you added to this workspace will be removed.
-            </p>
-          ) : (
-            <p className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[13px] leading-relaxed text-slate-600">
-              Check <code className="font-mono">VITE_SUPABASE_URL</code> and{' '}
-              <code className="font-mono">VITE_SUPABASE_ANON_KEY</code> in{' '}
-              <code className="font-mono">.env.local</code>, confirm the migrations were applied and
-              the signed-in user has a <code className="font-mono">profiles</code> row, then reload
-              the page.
-            </p>
-          )}
+          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] leading-relaxed text-amber-800">
+            Resetting rebuilds the fictional sample data. Any products, transactions or documents
+            you added to this workspace will be removed.
+          </p>
         </div>
       </div>
     );
@@ -231,10 +116,7 @@ export default function App() {
         <HashRouter>
           <HeroSplash onReady={() => setSplashDone(true)} />
           {splashDone ? (
-            <AppShell
-              onSignOut={isSupabaseConfigured ? handleSignOut : undefined}
-              userEmail={session?.user.email ?? null}
-            >
+            <AppShell>
               <Routes>
                 <Route path="/" element={<DashboardPage />} />
                 <Route path="/products" element={<ProductsPage />} />

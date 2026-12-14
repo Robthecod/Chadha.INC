@@ -41,7 +41,7 @@ import type {
  *  - Transaction references are unique.
  */
 export interface DataAdapter {
-  readonly mode: 'local' | 'supabase';
+  readonly mode: 'local';
 
   init(): Promise<void>;
 
