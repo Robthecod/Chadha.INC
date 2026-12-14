@@ -119,7 +119,7 @@ export function ProductPicker({
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
         className={cn(
-          'focus-ring flex h-9 w-full items-center gap-2 rounded-md border bg-white px-2.5 text-left text-[13px]',
+          'focus-ring flex h-10 w-full items-center gap-2 rounded-xl border bg-white px-3 text-left text-[13px] shadow-sm transition-all duration-150 hover:border-slate-400 hover:shadow-lifted',
           invalid ? 'border-rose-400' : 'border-slate-300',
           selected ? 'text-slate-900' : 'text-slate-500',
         )}

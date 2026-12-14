@@ -56,6 +56,9 @@ export function OrderDetailModal({
   const [invoiceDate, setInvoiceDate] = useState('');
   const [branching, setBranching] = useState(false);
   const [branchQuantities, setBranchQuantities] = useState<Record<string, string>>({});
+  const [branchReceived, setBranchReceived] = useState<Record<string, string>>({});
+  const [branchInvoice, setBranchInvoice] = useState('');
+  const [branchInvoiceDate, setBranchInvoiceDate] = useState('');
 
   const editable = order.status === 'draft' || order.status === 'pending_confirmation';
   const canSubmit = order.status === 'draft';
@@ -153,6 +156,11 @@ export function OrderDetailModal({
 
     if (items.length === 0) {
       setFormError('Enter at least one quantity.');
+      return;
+    }
+
+    if (api.kind === 'purchase' && invoiceNumber.trim() === '') {
+      setFormError('Enter the supplier invoice number for this delivery.');
       return;
     }
 
@@ -395,7 +403,8 @@ export function OrderDetailModal({
                 <Field
                   label="Supplier invoice number"
                   htmlFor="receiptInvoice"
-                  hint="Optional. Use it when this delivery arrives on its own invoice."
+                  required
+                  hint="Required. Every delivery is booked against its invoice."
                 >
                   <Input
                     id="receiptInvoice"
@@ -404,7 +413,7 @@ export function OrderDetailModal({
                     placeholder="INV-001"
                   />
                 </Field>
-                <Field label="Invoice date" htmlFor="receiptInvoiceDate" hint="Optional.">
+                <Field label="Invoice date" htmlFor="receiptInvoiceDate">
                   <Input
                     id="receiptInvoiceDate"
                     type="date"
@@ -419,7 +428,15 @@ export function OrderDetailModal({
               <Button variant="primary" size="sm" loading={busy} onClick={submitMovement}>
                 Save {api.kind === 'sales' ? 'dispatch' : 'receipt'}
               </Button>
-              <Button variant="secondary" size="sm" onClick={() => setMoving(false)} disabled={busy}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setFormError(null);
+                  setMoving(false);
+                }}
+                disabled={busy}
+              >
                 Back
               </Button>
             </div>
@@ -483,33 +500,75 @@ export function OrderDetailModal({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[13px] font-semibold text-slate-800">Split this order</p>
-                <p className="mt-0.5 text-[13px] text-slate-600">
-                  Move part of the outstanding quantity to a new purchase order. This order gives the
-                  quantity up, so nothing is counted twice.
+                <p className="mt-0.5 text-[13px] leading-5 text-slate-600">
+                  Record what arrived and move the rest to a new purchase order. This order gives
+                  the moved quantity up, so nothing is counted twice.
                 </p>
               </div>
-              <Button size="sm" variant="secondary" onClick={() => setBranching((value) => !value)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setFormError(null);
+                  setBranching((value) => !value);
+                }}
+              >
                 {branching ? 'Close' : 'Split'}
               </Button>
             </div>
             {branching ? (
-              <div className="mt-3 space-y-2">
+              <div className="mt-4 space-y-3">
+                <p className="text-[13px] leading-5 text-slate-500">
+                  For each line, enter what arrived now and what should move to the new order. Leave
+                  both blank to keep the line as it is.
+                </p>
+                <div className="grid grid-cols-[1fr_5.5rem_5.5rem] gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+                    Line
+                  </span>
+                  <span className="text-center text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+                    Received
+                  </span>
+                  <span className="text-center text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+                    To move
+                  </span>
+                </div>
                 {order.lines
                   .filter((line) => line.outstandingQuantity > 0)
                   .map((line) => (
-                    <div key={line.productId} className="flex items-center gap-3">
-                      <div className="min-w-0 flex-1">
+                    <div
+                      key={line.productId}
+                      className="grid grid-cols-[1fr_5.5rem_5.5rem] items-center gap-2"
+                    >
+                      <div className="min-w-0">
                         <p className="font-mono text-[13px] text-slate-800">{line.productCode}</p>
-                        <p className="text-[12px] text-slate-500">
+                        <p className="text-[12px] leading-4 text-slate-500">
                           {formatNumber(line.outstandingQuantity)} {line.unit} outstanding
                         </p>
                       </div>
                       <Input
-                        aria-label={line.productCode + ' to move'}
+                        aria-label={`${line.productCode} received now`}
                         type="number"
                         min={0}
                         max={line.outstandingQuantity}
                         step={1}
+                        placeholder="0"
+                        value={branchReceived[line.productId] ?? ''}
+                        onChange={(event) =>
+                          setBranchReceived((current) => ({
+                            ...current,
+                            [line.productId]: event.target.value,
+                          }))
+                        }
+                        className="px-2 text-center"
+                      />
+                      <Input
+                        aria-label={`${line.productCode} to move`}
+                        type="number"
+                        min={0}
+                        max={line.outstandingQuantity}
+                        step={1}
+                        placeholder="0"
                         value={branchQuantities[line.productId] ?? ''}
                         onChange={(event) =>
                           setBranchQuantities((current) => ({
@@ -517,10 +576,34 @@ export function OrderDetailModal({
                             [line.productId]: event.target.value,
                           }))
                         }
-                        className="w-24"
+                        className="px-2 text-center"
                       />
                     </div>
                   ))}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field
+                    label="Supplier invoice number"
+                    htmlFor="splitInvoice"
+                    hint="Needed when you enter a received quantity."
+                  >
+                    <Input
+                      id="splitInvoice"
+                      value={branchInvoice}
+                      onChange={(event) => setBranchInvoice(event.target.value)}
+                      placeholder="INV-001"
+                    />
+                  </Field>
+                  <Field label="Invoice date" htmlFor="splitInvoiceDate">
+                    <Input
+                      id="splitInvoiceDate"
+                      type="date"
+                      value={branchInvoiceDate}
+                      onChange={(event) => setBranchInvoiceDate(event.target.value)}
+                    />
+                  </Field>
+                </div>
+
                 {formError ? <p className="field-error">{formError}</p> : null}
                 <Button
                   size="sm"
@@ -528,17 +611,51 @@ export function OrderDetailModal({
                   loading={busy}
                   onClick={async () => {
                     setFormError(null);
-                    const items = Object.entries(branchQuantities)
+                    const receive = Object.entries(branchReceived)
                       .map(([productId, raw]) => ({ productId, quantity: Number(raw) }))
                       .filter((item) => Number.isInteger(item.quantity) && item.quantity > 0);
-                    if (items.length === 0) {
-                      setFormError('Enter a quantity to move.');
+                    const move = Object.entries(branchQuantities)
+                      .map(([productId, raw]) => ({ productId, quantity: Number(raw) }))
+                      .filter((item) => Number.isInteger(item.quantity) && item.quantity > 0);
+
+                    for (const line of order.lines) {
+                      const received = Number(branchReceived[line.productId] ?? 0) || 0;
+                      const moved = Number(branchQuantities[line.productId] ?? 0) || 0;
+                      if (received + moved > line.outstandingQuantity) {
+                        setFormError(
+                          `${line.productCode}: received and moved together cannot pass ${line.outstandingQuantity}.`,
+                        );
+                        return;
+                      }
+                    }
+
+                    if (receive.length === 0 && move.length === 0) {
+                      setFormError('Enter a received quantity or a quantity to move.');
                       return;
                     }
+                    if (receive.length > 0 && branchInvoice.trim() === '') {
+                      setFormError('Enter the supplier invoice number for the received quantity.');
+                      return;
+                    }
+
                     setBusy(true);
                     try {
-                      await api.branchOrder!(order.id, items);
-                      toast.success('Order split', 'The new order is in Draft.');
+                      if (receive.length > 0) {
+                        await api.moveOrder(order.id, {
+                          items: receive,
+                          invoiceNumber: branchInvoice.trim() || null,
+                          invoiceDate: branchInvoiceDate || null,
+                        });
+                      }
+                      if (move.length > 0) {
+                        await api.branchOrder!(order.id, move);
+                      }
+                      toast.success(
+                        receive.length > 0 ? 'Receipt and split recorded' : 'Order split',
+                        move.length > 0
+                          ? 'The received quantity is on file and the split order is in Draft.'
+                          : 'The received quantity is on file.',
+                      );
                       refresh();
                       onClose();
                     } catch (caught) {
@@ -548,7 +665,7 @@ export function OrderDetailModal({
                     }
                   }}
                 >
-                  Create split order
+                  Save receipt and split
                 </Button>
               </div>
             ) : null}

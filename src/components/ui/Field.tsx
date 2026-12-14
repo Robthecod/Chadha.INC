@@ -36,7 +36,14 @@ export function Field({
 }
 
 const controlBase =
-  'w-full rounded-xl border border-slate-300 bg-white px-3.5 text-[13px] text-slate-900 shadow-sm transition-all duration-150 placeholder:text-slate-400 hover:border-slate-400 hover:shadow-lifted focus:border-accent-500 focus:outline-none focus:ring-4 focus:ring-accent-500/20 disabled:bg-slate-50 disabled:text-slate-500 disabled:hover:border-slate-300 disabled:hover:shadow-sm';
+  'rounded-xl border border-slate-300 bg-white px-3.5 text-[13px] text-slate-900 shadow-sm transition-all duration-150 placeholder:text-slate-400 hover:border-slate-400 hover:shadow-lifted focus:border-accent-500 focus:outline-none focus:ring-4 focus:ring-accent-500/20 disabled:bg-slate-50 disabled:text-slate-500 disabled:hover:border-slate-300 disabled:hover:shadow-sm';
+
+/**
+ * A control fills its container unless the caller sets a width. Plain class
+ * joining would keep both, and the full width would win by stylesheet order.
+ */
+const widthClass = (className?: string) =>
+  className && /(^|\s)(w-|max-w-|min-w-|flex-1)/.test(className) ? '' : 'w-full';
 
 export function Input({
   className,
@@ -45,7 +52,13 @@ export function Input({
 }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
   return (
     <input
-      className={cn(controlBase, 'h-10', invalid && 'border-rose-400 focus:border-rose-400 focus:ring-rose-500/20', className)}
+      className={cn(
+        controlBase,
+        widthClass(className),
+        'h-10',
+        invalid && 'border-rose-400 focus:border-rose-400 focus:ring-rose-500/20',
+        className,
+      )}
       {...rest}
     />
   );
@@ -61,6 +74,7 @@ export function Select({
     <select
       className={cn(
         controlBase,
+        widthClass(className),
         'h-10 appearance-none bg-[length:16px] bg-[right_0.75rem_center] bg-no-repeat pr-9',
         "bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")]",
         invalid && 'border-rose-400 focus:border-rose-400 focus:ring-rose-500/20',
@@ -82,6 +96,7 @@ export function Textarea({
     <textarea
       className={cn(
         controlBase,
+        widthClass(className),
         'min-h-[76px] resize-y py-2 leading-relaxed',
         invalid && 'border-rose-400 focus:border-rose-400 focus:ring-rose-500/20',
         className,
