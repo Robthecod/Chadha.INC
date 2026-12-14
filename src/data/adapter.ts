@@ -150,7 +150,7 @@ export interface DataAdapter {
   // Search -------------------------------------------------------------------
   /** Exact identifier search across product codes, identifiers, vendor codes. */
   searchByIdentifier(query: string): Promise<IdentifierSearchResult>;
-  /** Transaction reference search, kept separate from identifier search. */
+  /** Transaction reference search, including supplier invoice numbers. */
   searchByReference(query: string): Promise<TransactionSummary[]>;
 
   // Dashboard ----------------------------------------------------------------

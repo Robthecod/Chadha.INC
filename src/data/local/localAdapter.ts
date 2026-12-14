@@ -13,7 +13,13 @@ import {
   validateDocumentFile,
   MAX_LOCAL_DOCUMENT_BYTES,
 } from '@/lib/validation';
-import { BusinessError, matchesIdentifier, normalizeCode, normalizeSearch } from '@/lib/errors';
+import {
+  BusinessError,
+  looseCode,
+  matchesIdentifier,
+  normalizeCode,
+  normalizeSearch,
+} from '@/lib/errors';
 import { newId, nowIso } from '@/lib/utils';
 import type {
   AdjustmentInput,
@@ -2607,8 +2613,24 @@ export function createLocalAdapter(
         normalizeCode(transaction.reference).startsWith(normalized),
       );
 
+      // Supplier invoices live on purchase receipts, so an invoice number finds
+      // the stock transaction of the order it was booked against.
+      const invoiceNeedle = looseCode(query);
+      const invoiceHits = state.purchaseReceipts
+        .filter((receipt) => {
+          if (!receipt.invoiceNumber || invoiceNeedle === '') return false;
+          const value = looseCode(receipt.invoiceNumber);
+          return value === invoiceNeedle || value.startsWith(invoiceNeedle);
+        })
+        .map((receipt) => {
+          const order = state.purchaseOrders.find((entry) => entry.id === receipt.orderId);
+          if (!order?.transactionId) return null;
+          return state.transactions.find((entry) => entry.id === order.transactionId) ?? null;
+        })
+        .filter((transaction): transaction is LocalTransaction => transaction !== null);
+
       const seen = new Set<string>();
-      return [...exact, ...partial]
+      return [...exact, ...invoiceHits, ...partial]
         .filter((transaction) => {
           if (seen.has(transaction.id)) return false;
           seen.add(transaction.id);

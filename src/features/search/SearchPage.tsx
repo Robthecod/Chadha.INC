@@ -181,7 +181,7 @@ export function SearchPage() {
           <p className="text-[13px] text-slate-500">
             {mode === 'identifier'
               ? 'Exact match across all identifier sources, including supplier codes.'
-              : 'Exact reference match, with prefix matches as a fallback.'}
+              : 'Matches a reference or a supplier invoice number, with prefix matches as a fallback.'}
           </p>
         </div>
 
@@ -204,7 +204,7 @@ export function SearchPage() {
               placeholder={
                 mode === 'identifier'
                   ? 'Try OE-12345, a barcode, STGP / SSP / IBR code or a supplier code'
-                  : 'Try PUR-2026-0001'
+                  : 'Try PUR-2026-0001 or an invoice number'
               }
               className="h-10 pl-9 text-[13px]"
               aria-label={
