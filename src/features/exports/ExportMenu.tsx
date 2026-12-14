@@ -21,7 +21,7 @@ export function ExportMenu({
   label?: string;
   disabled?: boolean;
 }) {
-  const { preferences } = usePreferences();
+  const { preferences, setPreference } = usePreferences();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<ExportFormat | null>(null);
@@ -120,8 +120,18 @@ export function ExportMenu({
         <div
           ref={menu}
           style={{ position: 'fixed', top: position.top, left: position.left }}
-          className="z-50 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
+          className="z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-pop"
         >
+          <label className="mb-1 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-[13px] text-slate-700 hover:bg-slate-50">
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5 rounded border-slate-300"
+              checked={preferences.exportPhotos}
+              onChange={(event) => setPreference('exportPhotos', event.target.checked)}
+            />
+            Include product photos
+          </label>
+          <div className="mb-1 border-t border-slate-100" />
           {FORMATS.map((format) => {
             const Icon = format.icon;
             return (

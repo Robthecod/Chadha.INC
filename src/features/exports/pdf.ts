@@ -1,4 +1,5 @@
 import { downloadBlob, type ExportSpec } from './download';
+import { loadRowImages, type ExportImage } from './images';
 
 /** A real A4 PDF built with text and lines, so it looks the same everywhere. */
 export async function exportSpecToPdf(spec: ExportSpec): Promise<void> {
@@ -47,11 +48,20 @@ export async function exportSpecToPdf(spec: ExportSpec): Promise<void> {
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
   const widths = weights.map((weight) => (available * weight) / totalWeight);
 
-  const drawRow = (cells: string[], bold: boolean, fill: boolean) => {
+  const photoSize = 16;
+
+  const drawRow = (
+    cells: string[],
+    bold: boolean,
+    fill: boolean,
+    image?: ExportImage | null,
+    photoIndex?: number,
+  ) => {
     doc.setFont('helvetica', bold ? 'bold' : 'normal');
     doc.setFontSize(8);
     const wrapped = cells.map((cell, index) => doc.splitTextToSize(cell, widths[index] - 3) as string[]);
-    const height = Math.max(...wrapped.map((parts) => parts.length)) * 3.6 + 2.5;
+    const textHeight = Math.max(...wrapped.map((parts) => parts.length)) * 3.6 + 2.5;
+    const height = image ? Math.max(textHeight, photoSize + 3) : textHeight;
 
     if (y + height > pageHeight - margin) {
       doc.addPage();
@@ -68,21 +78,43 @@ export async function exportSpecToPdf(spec: ExportSpec): Promise<void> {
     let x = margin;
     wrapped.forEach((parts, index) => {
       doc.rect(x, y, widths[index], height);
-      parts.forEach((part, rowIndex) => {
-        doc.text(part, x + 1.5, y + 4 + rowIndex * 3.6);
-      });
+      if (!(image && index === photoIndex)) {
+        parts.forEach((part, rowIndex) => {
+          doc.text(part, x + 1.5, y + 4 + rowIndex * 3.6);
+        });
+      }
       x += widths[index];
     });
+
+    if (image && photoIndex !== undefined) {
+      const cellX = margin + widths.slice(0, photoIndex).reduce((sum, width) => sum + width, 0);
+      const boxWidth = Math.max(4, widths[photoIndex] - 2);
+      const scale = Math.min(boxWidth / image.width, photoSize / image.height);
+      const drawWidth = Math.max(1, image.width * scale);
+      const drawHeight = Math.max(1, image.height * scale);
+      doc.addImage(
+        image.dataUrl,
+        image.extension === 'png' ? 'PNG' : 'JPEG',
+        cellX + (widths[photoIndex] - drawWidth) / 2,
+        y + (height - drawHeight) / 2,
+        drawWidth,
+        drawHeight,
+      );
+    }
+
     y += height;
   };
 
+  const photoIndex = spec.photoColumn;
+  const showPhotos = Boolean(spec.includePhotos && photoIndex !== undefined);
+  const images = showPhotos ? await loadRowImages(spec.rowPhotos ?? []) : [];
+
   drawRow(spec.columns.map((column) => column.header), true, true);
-  spec.rows.forEach((row) => {
-    drawRow(
-      row.map((cell) => (cell === null || cell === undefined ? '' : String(cell))),
-      false,
-      false,
-    );
+  spec.rows.forEach((row, rowIndex) => {
+    const cells = row.map((cell) => (cell === null || cell === undefined ? '' : String(cell)));
+    const image = images[rowIndex] ?? null;
+    if (image && photoIndex !== undefined) cells[photoIndex] = '';
+    drawRow(cells, false, false, image, photoIndex);
   });
 
   if (spec.footer?.length) {

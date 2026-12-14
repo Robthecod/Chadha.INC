@@ -85,6 +85,8 @@ export interface Preferences {
   landingTab: LandingTab;
   shortcuts: Record<ShortcutActionId, string>;
   exportFormat: ExportFormat;
+  /** Include product photos in generated files when a record has one. */
+  exportPhotos: boolean;
   tableDensity: TableDensity;
   confirmDestructive: boolean;
 }
@@ -94,6 +96,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   landingTab: '/',
   shortcuts: { ...DEFAULT_SHORTCUTS },
   exportFormat: 'pdf',
+  exportPhotos: true,
   tableDensity: 'comfortable',
   confirmDestructive: true,
 };

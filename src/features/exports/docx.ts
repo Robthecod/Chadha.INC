@@ -1,4 +1,5 @@
 import { downloadBlob, type ExportSpec } from './download';
+import { loadRowImages, type ExportImage } from './images';
 
 /** A genuine Word document: editable, with real tables and page setup. */
 export async function exportSpecToDocx(spec: ExportSpec): Promise<void> {
@@ -8,6 +9,7 @@ export async function exportSpecToDocx(spec: ExportSpec): Promise<void> {
     Document,
     Footer,
     HeadingLevel,
+    ImageRun,
     Packer,
     Paragraph,
     Table,
@@ -16,6 +18,27 @@ export async function exportSpecToDocx(spec: ExportSpec): Promise<void> {
     TextRun,
     WidthType,
   } = await import('docx');
+
+  const images =
+    spec.includePhotos && spec.photoColumn !== undefined
+      ? await loadRowImages(spec.rowPhotos ?? [])
+      : [];
+
+  const photoCell = (image: ExportImage) =>
+    new TableCell({
+      margins: { top: 60, bottom: 60, left: 80, right: 80 },
+      children: [
+        new Paragraph({
+          children: [
+            new ImageRun({
+              data: image.base64,
+              type: image.extension === 'jpeg' ? 'jpg' : 'png',
+              transformation: { width: 64, height: 64 },
+            }),
+          ],
+        }),
+      ],
+    });
 
   const cell = (text: string, bold = false, shade?: string) =>
     new TableCell({
@@ -63,12 +86,15 @@ export async function exportSpecToDocx(spec: ExportSpec): Promise<void> {
     children: spec.columns.map((column) => cell(column.header, true, 'E8ECEA')),
   });
 
-  const bodyRows = spec.rows.map(
-    (row) =>
-      new TableRow({
-        children: row.map((value) => cell(value === null || value === undefined ? '' : String(value))),
+  const bodyRows = spec.rows.map((row, rowIndex) => {
+    const image = images[rowIndex] ?? null;
+    return new TableRow({
+      children: row.map((value, index) => {
+        if (image && index === spec.photoColumn) return photoCell(image);
+        return cell(value === null || value === undefined ? '' : String(value));
       }),
-  );
+    });
+  });
 
   const table = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },

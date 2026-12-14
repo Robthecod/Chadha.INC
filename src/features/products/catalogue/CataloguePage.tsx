@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckSquare, Printer, Square, X } from 'lucide-react';
 import type { IdentifierType, ProductRecord } from '@/types/domain';
 import { useAppData } from '@/state/AppDataContext';
+import { usePreferences } from '@/state/preferences';
 import { useAsync } from '@/hooks/useAsync';
 import { normalizeSearch } from '@/lib/errors';
 import { formatNumber } from '@/lib/format';
@@ -80,6 +81,7 @@ const DEFAULT_FIELDS = [
 
 export function CataloguePage() {
   const { db } = useAppData();
+  const { preferences } = usePreferences();
   const { data, loading, error, reload } = useAsync(async () => {
     const [products, identifierTypes] = await Promise.all([
       db.listProducts(),
@@ -184,10 +186,14 @@ export function CataloguePage() {
   /** Builds the same content as the preview for DOCX and XLSX. */
   const buildCatalogueSpec = () => {
     const options = fieldOptions.filter((option) => fields.has(option.key));
+    const photoColumn = options.findIndex((option) => option.key === 'image');
     return {
       title: 'Product catalogue',
       subtitle: `${selectedProducts.length} products · ${new Date().toLocaleDateString()}`,
       columns: options.map((option) => ({ header: option.label, width: 1 })),
+      includePhotos: preferences.exportPhotos && photoColumn >= 0,
+      photoColumn: photoColumn >= 0 ? photoColumn : undefined,
+      rowPhotos: selectedProducts.map((product) => product.photoUrl),
       rows: selectedProducts.map((product) =>
         options.map((option) => {
           const value = fieldValue(product, option.key);

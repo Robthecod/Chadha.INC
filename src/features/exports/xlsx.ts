@@ -1,4 +1,5 @@
 import { downloadBlob, type ExportSpec } from './download';
+import { loadRowImages } from './images';
 
 /** A real workbook: headings, column widths, numbers kept as numbers. */
 export async function exportSpecToXlsx(spec: ExportSpec): Promise<void> {
@@ -56,8 +57,14 @@ export async function exportSpecToXlsx(spec: ExportSpec): Promise<void> {
     sheet.getColumn(index + 1).width = column.width ? column.width * 14 : 20;
   });
 
-  for (const row of spec.rows) {
+  const photoRows: { row: number; photo: string | null | undefined }[] = [];
+
+  for (const [rowNumber, row] of spec.rows.entries()) {
     const sheetRow = sheet.getRow(rowIndex++);
+    if (spec.includePhotos && spec.photoColumn !== undefined) {
+      photoRows.push({ row: rowIndex - 1, photo: spec.rowPhotos?.[rowNumber] });
+      sheetRow.height = 46;
+    }
     row.forEach((value, index) => {
       const cell = sheetRow.getCell(index + 1);
       cell.value = value ?? '';
@@ -78,6 +85,20 @@ export async function exportSpecToXlsx(spec: ExportSpec): Promise<void> {
     for (const entry of spec.footer) {
       sheet.getRow(rowIndex++).getCell(1).value = entry;
     }
+  }
+
+  if (photoRows.length > 0 && spec.photoColumn !== undefined) {
+    const images = await loadRowImages(photoRows.map((entry) => entry.photo));
+    photoRows.forEach((entry, index) => {
+      const image = images[index];
+      if (!image) return;
+      const imageId = workbook.addImage({ base64: image.base64, extension: image.extension });
+      sheet.addImage(imageId, {
+        tl: { col: spec.photoColumn as number, row: entry.row },
+        ext: { width: 56, height: 56 },
+        editAs: 'oneCell',
+      });
+    });
   }
 
   const buffer = await workbook.xlsx.writeBuffer();

@@ -16,7 +16,8 @@ import { buildOrderExportSpec } from '@/features/exports/orderExport';
 import { exportSpecToPdf } from '@/features/exports/pdf';
 import { exportSpecToDocx } from '@/features/exports/docx';
 import { exportSpecToXlsx } from '@/features/exports/xlsx';
-import type { Company } from '@/types/domain';
+import type { Company, ProductRecord } from '@/types/domain';
+import { usePreferences } from '@/state/preferences';
 import { errorMessage } from '@/lib/errors';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 
@@ -42,7 +43,9 @@ export function OrderDetailModal({
   onEdit: () => void;
 }) {
   const { db, refresh } = useAppData();
+  const { preferences } = usePreferences();
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [products, setProducts] = useState<ProductRecord[]>([]);
   const toast = useToast();
   const [pending, setPending] = useState<PendingAction>(null);
   const [moving, setMoving] = useState(false);
@@ -68,6 +71,11 @@ export function OrderDetailModal({
     db.listCompanies()
       .then((rows) => {
         if (active) setCompanies(rows);
+      })
+      .catch(() => undefined);
+    db.listProducts()
+      .then((rows) => {
+        if (active) setProducts(rows);
       })
       .catch(() => undefined);
     return () => {
@@ -185,10 +193,20 @@ export function OrderDetailModal({
           <ExportMenu
             onExport={async (format) => {
               const company = companies.find((row) => row.id === order.companyId) ?? null;
+              const photos: Record<string, string | null> = {};
+              products.forEach((product) => {
+                photos[product.id] =
+                  product.photoUrl ??
+                  product.images.find((image) => image.isMaster)?.url ??
+                  product.images[0]?.url ??
+                  null;
+              });
               const spec = buildOrderExportSpec({
                 order,
                 company,
                 kind: api.kind === 'sales' ? 'sales' : 'purchase',
+                photos,
+                includePhotos: preferences.exportPhotos,
               });
               if (format === 'docx') await exportSpecToDocx(spec);
               else if (format === 'xlsx') await exportSpecToXlsx(spec);

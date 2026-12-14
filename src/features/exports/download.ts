@@ -25,6 +25,12 @@ export type ExportRow = (string | number | null | undefined)[];
 
 export interface ExportSpec {
   title: string;
+  /** When true and photos exist, the image is placed in the photo column. */
+  includePhotos?: boolean;
+  /** Which column shows the photo. */
+  photoColumn?: number;
+  /** One photo URL per row, in row order. */
+  rowPhotos?: (string | null | undefined)[];
   subtitle?: string;
   /** Letterhead lines: company name, address, GSTIN, contact. */
   letterhead?: string[];

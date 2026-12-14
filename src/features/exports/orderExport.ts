@@ -6,7 +6,7 @@ import { safeFileName, type ExportSpec } from './download';
 /**
  * Column set taken from the supplied sales-order reference (test.docx):
  * SR NO, DESC, VEHICLES, QTY, UNIT, RATE, PHOTO, REMARK, PACKAGING.
- * The PHOTO column stays in place and empty, as the template has no images.
+ * The PHOTO column carries the product image when the user asks for photos.
  */
 const SALES_COLUMNS = [
   { header: 'SR NO', width: 0.6, align: 'center' as const },
@@ -27,6 +27,7 @@ const PURCHASE_COLUMNS = [
   { header: 'QTY', width: 0.8, align: 'right' as const },
   { header: 'UNIT', width: 0.7 },
   { header: 'RATE', width: 1, align: 'right' as const },
+  { header: 'PHOTO', width: 0.9 },
   { header: 'AMOUNT', width: 1.1, align: 'right' as const },
   { header: 'REMARK', width: 1.8 },
 ];
@@ -58,10 +59,15 @@ export function buildOrderExportSpec({
   order,
   company,
   kind,
+  photos = {},
+  includePhotos = false,
 }: {
   order: NormalizedOrderDetail;
   company: Company | null;
   kind: 'sales' | 'purchase';
+  /** Product photo URL per product id. */
+  photos?: Record<string, string | null>;
+  includePhotos?: boolean;
 }): ExportSpec {
   const sales = kind === 'sales';
   const columns = sales ? SALES_COLUMNS : PURCHASE_COLUMNS;
@@ -73,7 +79,7 @@ export function buildOrderExportSpec({
     }
     const amount =
       line.unitPrice === null ? '' : Math.round(line.unitPrice * line.quantity * 100) / 100;
-    return [...cells, amount, order.notes ?? ''];
+    return [...cells, '', amount, order.notes ?? ''];
   });
 
   const meta: [string, string][] = [
@@ -93,6 +99,9 @@ export function buildOrderExportSpec({
     meta,
     columns,
     rows,
+    includePhotos,
+    photoColumn: 6,
+    rowPhotos: order.lines.map((line) => photos[line.productId] ?? null),
     footer: [
       ...(order.terms ? [`Terms: ${order.terms}`] : []),
       ...(order.deliveryDetails ? [`Delivery: ${order.deliveryDetails}`] : []),
