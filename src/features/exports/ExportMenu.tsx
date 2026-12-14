@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Download, FileSpreadsheet, FileText, FileType2 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/Toast';
@@ -25,7 +25,39 @@ export function ExportMenu({
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<ExportFormat | null>(null);
+  const [position, setPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
   const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+
+  // The menu is fixed to the window, then flipped up or slid sideways so it
+  // always stays fully visible, even at the bottom of a dialog.
+  useLayoutEffect(() => {
+    if (!open) return;
+
+    const place = () => {
+      const anchor = trigger.current;
+      if (!anchor) return;
+      const rect = anchor.getBoundingClientRect();
+      const height = menu.current?.offsetHeight ?? 168;
+      const width = menu.current?.offsetWidth ?? 240;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top =
+        spaceBelow < height + 12
+          ? Math.max(8, rect.top - height - 6)
+          : Math.min(rect.bottom + 6, window.innerHeight - height - 8);
+      const left = Math.min(Math.max(8, rect.right - width), window.innerWidth - width - 8);
+      setPosition({ top, left });
+    };
+
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,6 +103,7 @@ export function ExportMenu({
           {label} {preferred.label}
         </Button>
         <button
+          ref={trigger}
           type="button"
           aria-label="Choose export format"
           aria-expanded={open}
@@ -83,7 +116,11 @@ export function ExportMenu({
       </div>
 
       {open ? (
-        <div className="absolute right-0 z-50 mt-1 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+        <div
+          ref={menu}
+          style={{ position: 'fixed', top: position.top, left: position.left }}
+          className="z-50 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg"
+        >
           {FORMATS.map((format) => {
             const Icon = format.icon;
             return (
