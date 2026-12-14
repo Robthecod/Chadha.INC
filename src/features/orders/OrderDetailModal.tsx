@@ -68,6 +68,8 @@ export function OrderDetailModal({
       ? order.status === 'confirmed' || order.status === 'partially_dispatched'
       : order.status === 'ordered' || order.status === 'partially_received';
   const canCancel = !['cancelled', 'completed', 'received'].includes(order.status);
+  const branchReceiveCount = Object.values(branchReceived).filter((value) => Number(value) > 0).length;
+  const branchMoveCount = Object.values(branchQuantities).filter((value) => Number(value) > 0).length;
 
   useEffect(() => {
     let active = true;
@@ -332,7 +334,9 @@ export function OrderDetailModal({
                   <th className="px-3 py-2 text-right font-medium">
                     {api.kind === 'sales' ? 'Dispatched' : 'Received'}
                   </th>
-                  <th className="px-3 py-2 text-right font-medium">Outstanding</th>
+                  {api.kind === 'sales' ? (
+                    <th className="px-3 py-2 text-right font-medium">Outstanding</th>
+                  ) : null}
                   <th className="hidden px-3 py-2 text-right font-medium sm:table-cell">Price</th>
                 </tr>
               </thead>
@@ -349,9 +353,11 @@ export function OrderDetailModal({
                     <td className="px-3 py-2 text-right tabular-nums">
                       {formatNumber(line.processedQuantity)}
                     </td>
-                    <td className="px-3 py-2 text-right font-medium tabular-nums">
-                      {formatNumber(line.outstandingQuantity)}
-                    </td>
+                    {api.kind === 'sales' ? (
+                      <td className="px-3 py-2 text-right font-medium tabular-nums">
+                        {formatNumber(line.outstandingQuantity)}
+                      </td>
+                    ) : null}
                     <td className="hidden px-3 py-2 text-right tabular-nums sm:table-cell">
                       {line.unitPrice === null ? '—' : line.unitPrice.toLocaleString('en-IN')}
                     </td>
@@ -499,10 +505,11 @@ export function OrderDetailModal({
           <div className="rounded-lg border border-slate-200 p-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[13px] font-semibold text-slate-800">Split this order</p>
+                <p className="text-[13px] font-semibold text-slate-800">Receive or split this order</p>
                 <p className="mt-0.5 text-[13px] leading-5 text-slate-600">
-                  Record what arrived and move the rest to a new purchase order. This order gives
-                  the moved quantity up, so nothing is counted twice.
+                  Book what arrived on this order. Add a new invoice number for each delivery, since
+                  one purchase order can carry several invoices. Move a quantity to a new order only
+                  when you want to.
                 </p>
               </div>
               <Button
@@ -513,7 +520,7 @@ export function OrderDetailModal({
                   setBranching((value) => !value);
                 }}
               >
-                {branching ? 'Close' : 'Split'}
+                {branching ? 'Close' : 'Receive / split'}
               </Button>
             </div>
             {branching ? (
@@ -651,10 +658,14 @@ export function OrderDetailModal({
                         await api.branchOrder!(order.id, move);
                       }
                       toast.success(
-                        receive.length > 0 ? 'Receipt and split recorded' : 'Order split',
+                        receive.length > 0 && move.length > 0
+                          ? 'Receipt and split recorded'
+                          : move.length > 0
+                            ? 'Order split'
+                            : 'Goods receipt recorded',
                         move.length > 0
                           ? 'The received quantity is on file and the split order is in Draft.'
-                          : 'The received quantity is on file.',
+                          : 'Received quantities increased stock in the destination warehouse.',
                       );
                       refresh();
                       onClose();
@@ -665,7 +676,11 @@ export function OrderDetailModal({
                     }
                   }}
                 >
-                  Save receipt and split
+                  {branchReceiveCount > 0 && branchMoveCount > 0
+                    ? 'Save receipt and split'
+                    : branchReceiveCount > 0
+                      ? 'Save receipt'
+                      : 'Create split order'}
                 </Button>
               </div>
             ) : null}

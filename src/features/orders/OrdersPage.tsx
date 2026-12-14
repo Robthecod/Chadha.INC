@@ -175,22 +175,35 @@ export function OrdersPage({ kind }: { kind: OrderKind }) {
       ),
       hideBelow: 'xl',
     },
+    /** Sales keeps the open quantity; a purchase order shows what has arrived. */
     {
       key: 'outstanding',
-      header: 'Outstanding',
+      header: kind === 'sales' ? 'Outstanding' : 'Received',
       align: 'right',
-      render: (row) => (
-        <div>
-          <p className="text-[13px] font-medium text-slate-900 tabular-nums">
-            {formatNumber(row.outstandingQuantity)}
-          </p>
-          <p className="text-[13px] text-slate-500">
-            of {formatNumber(row.totalQuantity)} · {row.lineCount} line
-            {row.lineCount === 1 ? '' : 's'}
-          </p>
-        </div>
-      ),
-      sortValue: (row) => row.outstandingQuantity,
+      render: (row) =>
+        kind === 'sales' ? (
+          <div>
+            <p className="text-[13px] font-medium text-slate-900 tabular-nums">
+              {formatNumber(row.outstandingQuantity)}
+            </p>
+            <p className="text-[13px] text-slate-500">
+              of {formatNumber(row.totalQuantity)} · {row.lineCount} line
+              {row.lineCount === 1 ? '' : 's'}
+            </p>
+          </div>
+        ) : (
+          <div>
+            <p className="text-[13px] font-medium text-slate-900 tabular-nums">
+              {formatNumber(row.totalQuantity - row.outstandingQuantity)}
+            </p>
+            <p className="text-[13px] text-slate-500">
+              of {formatNumber(row.totalQuantity)} · {row.lineCount} line
+              {row.lineCount === 1 ? '' : 's'}
+            </p>
+          </div>
+        ),
+      sortValue: (row) =>
+        kind === 'sales' ? row.outstandingQuantity : row.totalQuantity - row.outstandingQuantity,
     },
     {
       key: 'status',
