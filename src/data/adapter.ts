@@ -2,12 +2,15 @@ import type {
   AdjustmentInput,
   Buyer,
   BuyerInput,
+  Company,
+  CompanyInput,
   DashboardData,
   DocumentRecord,
   IdentifierSearchResult,
   IdentifierType,
   InventoryRow,
   MovementFilter,
+  OrderKind,
   MovementRecord,
   DemoDataSummary,
   DemoRemovalResult,
@@ -62,6 +65,10 @@ export interface DataAdapter {
    */
   importProducts(inputs: ProductInput[]): Promise<ProductRecord[]>;
 
+  // Companies ----------------------------------------------------------------
+  listCompanies(): Promise<Company[]>;
+  saveCompany(input: CompanyInput, id?: UUID): Promise<Company>;
+
   // Partners -----------------------------------------------------------------
   listSuppliers(): Promise<Supplier[]>;
   saveSupplier(input: SupplierInput, id?: UUID): Promise<Supplier>;
@@ -73,6 +80,19 @@ export interface DataAdapter {
   getSalesOrder(id: UUID): Promise<SalesOrderDetail | null>;
   /** Creates or edits a draft/pending order. Confirmed orders are immutable. */
   saveSalesOrder(input: SalesOrderInput, id?: UUID): Promise<SalesOrderDetail>;
+  /**
+   * Splits the outstanding quantity of a purchase order into a new child order.
+   * The parent is reduced in the same save, so totals never double.
+   */
+  branchPurchaseOrder(
+    id: UUID,
+    input: {
+      items: { productId: UUID; quantity: number }[];
+      orderDate?: string;
+      expectedDeliveryDate?: string | null;
+      notes?: string | null;
+    },
+  ): Promise<PurchaseOrderDetail>;
   /** Marks a draft as awaiting confirmation. No stock or transaction effect. */
   submitSalesOrder(id: UUID): Promise<SalesOrderDetail>;
   /**
@@ -117,7 +137,9 @@ export interface DataAdapter {
   // Documents ----------------------------------------------------------------
   listDocuments(): Promise<DocumentRecord[]>;
   uploadDocument(input: {
-    transactionId: UUID;
+    transactionId?: UUID | null;
+    orderId?: UUID | null;
+    orderKind?: OrderKind | null;
     file: File;
     notes?: string | null;
   }): Promise<DocumentRecord>;

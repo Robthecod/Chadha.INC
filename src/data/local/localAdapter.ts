@@ -2,6 +2,7 @@ import type { DataAdapter } from '@/data/adapter';
 import { buildSeedState, demoSeedIds } from '@/data/seed/build';
 import {
   buyerSchema,
+  companySchema,
   productSchema,
   supplierSchema,
   transactionSchema,
@@ -18,6 +19,8 @@ import type {
   AdjustmentInput,
   Buyer,
   BuyerInput,
+  Company,
+  CompanyInput,
   DashboardData,
   DemoDataSummary,
   DemoRemovalResult,
@@ -56,8 +59,10 @@ import {
   recordAudit,
   STATE_VERSION,
   type Balances,
+  type LocalCompany,
   type LocalOrderLine,
   type LocalPurchaseOrder,
+  type LocalPurchaseReceipt,
   type LocalSalesOrder,
   type LocalState,
   type LocalTransaction,
@@ -245,6 +250,11 @@ export function createLocalAdapter(
       }));
   }
 
+  /** The company new documents belong to when the form does not choose one. */
+  function defaultCompanyId(draft: LocalState): string | null {
+    return draft.companies.find((company) => company.isDefault)?.id ?? draft.companies[0]?.id ?? null;
+  }
+
   function salesOrderSummary(draft: LocalState, order: LocalSalesOrder): SalesOrderSummary {
     const lines = draft.salesOrderLines.filter((line) => line.orderId === order.id);
     const buyer = draft.buyers.find((item) => item.id === order.buyerId);
@@ -267,6 +277,8 @@ export function createLocalAdapter(
       totalQuantity,
       dispatchedQuantity,
       outstandingQuantity: totalQuantity - dispatchedQuantity,
+      companyId: order.companyId,
+      companyName: draft.companies.find((item) => item.id === order.companyId)?.name ?? null,
       transactionId: order.transactionId,
       transactionReference: transaction?.reference ?? null,
       createdAt: order.createdAt,
@@ -299,6 +311,11 @@ export function createLocalAdapter(
       totalQuantity,
       receivedQuantity,
       outstandingQuantity: totalQuantity - receivedQuantity,
+      companyId: order.companyId,
+      companyName: draft.companies.find((item) => item.id === order.companyId)?.name ?? null,
+      parentOrderId: order.parentOrderId,
+      parentReference:
+        draft.purchaseOrders.find((item) => item.id === order.parentOrderId)?.reference ?? null,
       transactionId: order.transactionId,
       transactionReference: transaction?.reference ?? null,
       createdAt: order.createdAt,
@@ -353,6 +370,25 @@ export function createLocalAdapter(
         draft.purchaseOrderLines.filter((line) => line.orderId === order.id),
       ),
       history: orderHistory(draft, 'purchase_order', order.id),
+      receipts: draft.purchaseReceipts
+        .filter((receipt) => receipt.orderId === order.id)
+        .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt))
+        .map((receipt) => {
+          const lines = draft.purchaseReceiptLines.filter((line) => line.receiptId === receipt.id);
+          return {
+            id: receipt.id,
+            invoiceNumber: receipt.invoiceNumber,
+            invoiceDate: receipt.invoiceDate,
+            receivedAt: receipt.receivedAt,
+            note: receipt.note,
+            totalQuantity: lines.reduce((sum, line) => sum + line.quantity, 0),
+            lines: lines.map((line) => ({
+              productId: line.productId,
+              productCode: draft.products.find((item) => item.id === line.productId)?.code ?? '—',
+              quantity: line.quantity,
+            })),
+          };
+        }),
     };
   }
 
@@ -396,6 +432,7 @@ export function createLocalAdapter(
       id,
       reference: nextReference(draft, input.type, input.transactionDate),
       type: input.type,
+      companyId: input.companyId ?? defaultCompanyId(draft),
       status,
       transactionDate: input.transactionDate,
       supplierId: input.supplierId ?? null,
@@ -518,7 +555,7 @@ export function createLocalAdapter(
     }
 
     const userDocsOnDemoTx = draft.documents.filter(
-      (document) => !document.isDemo && demoTransactions.has(document.transactionId),
+      (document) => !document.isDemo && demoTransactions.has(document.transactionId as string),
     );
     if (userDocsOnDemoTx.length > 0) {
       blockers.push(
@@ -855,6 +892,68 @@ export function createLocalAdapter(
         migrated = true;
       }
 
+      // Companies, supplier receipts and order branches were added later. Old
+      // workspaces gain empty tables and a default company, and keep every row.
+      if (!Array.isArray(parsed.companies)) {
+        parsed.companies = [];
+        migrated = true;
+      }
+      if (!Array.isArray(parsed.purchaseReceipts)) {
+        parsed.purchaseReceipts = [];
+        parsed.purchaseReceiptLines = [];
+        migrated = true;
+      }
+
+      if (parsed.companies.length === 0) {
+        parsed.companies.push({
+          id: newId(),
+          name: 'Chadha INC',
+          address: null,
+          gstin: null,
+          phone: null,
+          email: null,
+          website: null,
+          logoUrl: null,
+          isDefault: true,
+          isDemo: false,
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+        });
+        migrated = true;
+      }
+
+      const defaultCompanyId = parsed.companies.find((company) => company.isDefault)?.id ?? parsed.companies[0].id;
+
+      parsed.transactions.forEach((transaction) => {
+        if (transaction.companyId === undefined) {
+          transaction.companyId = defaultCompanyId;
+          migrated = true;
+        }
+      });
+      parsed.salesOrders.forEach((order) => {
+        if (order.companyId === undefined) {
+          order.companyId = defaultCompanyId;
+          migrated = true;
+        }
+      });
+      parsed.purchaseOrders.forEach((order) => {
+        if (order.companyId === undefined) {
+          order.companyId = defaultCompanyId;
+          migrated = true;
+        }
+        if (order.parentOrderId === undefined) {
+          order.parentOrderId = null;
+          migrated = true;
+        }
+      });
+      parsed.documents.forEach((document) => {
+        if (document.orderId === undefined) {
+          document.orderId = null;
+          document.orderKind = null;
+          migrated = true;
+        }
+      });
+
       parsed.products.forEach((product) => {
         if (product.category === undefined) {
           product.category = null;
@@ -899,6 +998,66 @@ export function createLocalAdapter(
       }
 
       state = parsed;
+    },
+
+    async listCompanies(): Promise<Company[]> {
+      return structuredClone(
+        [...state.companies].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+    },
+
+    async saveCompany(input: CompanyInput, id?: UUID): Promise<Company> {
+      const parsed = parseInput(companySchema, input);
+      return mutate((draft) => {
+        const existing = id ? draft.companies.find((item) => item.id === id) : undefined;
+        if (id && !existing) throw new BusinessError('Company not found.', 'NOT_FOUND');
+        const now = nowIso();
+        const company: LocalCompany = existing
+          ? {
+              ...existing,
+              name: parsed.name,
+              address: parsed.address ?? null,
+              gstin: parsed.gstin ?? null,
+              phone: parsed.phone ?? null,
+              email: parsed.email ?? null,
+              website: parsed.website ?? null,
+              logoUrl: parsed.logoUrl ?? existing.logoUrl,
+              isDefault: parsed.isDefault ?? existing.isDefault,
+              updatedAt: now,
+            }
+          : {
+              id: newId(),
+              name: parsed.name,
+              address: parsed.address ?? null,
+              gstin: parsed.gstin ?? null,
+              phone: parsed.phone ?? null,
+              email: parsed.email ?? null,
+              website: parsed.website ?? null,
+              logoUrl: parsed.logoUrl ?? null,
+              isDefault: parsed.isDefault ?? draft.companies.length === 0,
+              isDemo: false,
+              createdAt: now,
+              updatedAt: now,
+            };
+
+        // Only one company can be the default.
+        if (company.isDefault) {
+          draft.companies.forEach((item) => {
+            item.isDefault = item.id === company.id;
+          });
+        }
+
+        if (existing) {
+          draft.companies = draft.companies.map((item) => (item.id === company.id ? company : item));
+        } else {
+          draft.companies.push(company);
+        }
+
+        audit(draft, existing ? 'company.updated' : 'company.created', 'company', company.id, {
+          name: company.name,
+        });
+        return structuredClone(company);
+      });
     },
 
     async listWarehouses(): Promise<Warehouse[]> {
@@ -1006,6 +1165,7 @@ export function createLocalAdapter(
 
           Object.assign(order, {
             buyerId: parsed.buyerId,
+            companyId: parsed.companyId ?? order.companyId ?? defaultCompanyId(draft),
             orderDate: parsed.orderDate,
             expectedDispatchDate: parsed.expectedDispatchDate ?? null,
             sourceWarehouseId: parsed.sourceWarehouseId ?? null,
@@ -1024,6 +1184,7 @@ export function createLocalAdapter(
           id: newId(),
           reference: nextOrderReference(draft, 'sales_order', parsed.orderDate),
           buyerId: parsed.buyerId,
+          companyId: parsed.companyId ?? defaultCompanyId(draft),
           orderDate: parsed.orderDate,
           expectedDispatchDate: parsed.expectedDispatchDate ?? null,
           sourceWarehouseId: parsed.sourceWarehouseId ?? null,
@@ -1296,6 +1457,7 @@ export function createLocalAdapter(
 
           Object.assign(order, {
             supplierId: parsed.supplierId,
+            companyId: parsed.companyId ?? order.companyId ?? defaultCompanyId(draft),
             orderDate: parsed.orderDate,
             expectedDeliveryDate: parsed.expectedDeliveryDate ?? null,
             destinationWarehouseId: parsed.destinationWarehouseId ?? null,
@@ -1312,6 +1474,8 @@ export function createLocalAdapter(
           id: newId(),
           reference: nextOrderReference(draft, 'purchase_order', parsed.orderDate),
           supplierId: parsed.supplierId,
+          companyId: parsed.companyId ?? defaultCompanyId(draft),
+          parentOrderId: null,
           orderDate: parsed.orderDate,
           expectedDeliveryDate: parsed.expectedDeliveryDate ?? null,
           destinationWarehouseId: parsed.destinationWarehouseId ?? null,
@@ -1330,6 +1494,122 @@ export function createLocalAdapter(
           reference: order.reference,
         });
         return purchaseOrderDetail(draft, order);
+      });
+    },
+
+    async branchPurchaseOrder(
+      id: UUID,
+      input: {
+        items: { productId: UUID; quantity: number }[];
+        orderDate?: string;
+        expectedDeliveryDate?: string | null;
+        notes?: string | null;
+      },
+    ): Promise<PurchaseOrderDetail> {
+      return mutate((draft) => {
+        const parent = draft.purchaseOrders.find((item) => item.id === id);
+        if (!parent) throw new BusinessError('Purchase order not found.', 'NOT_FOUND');
+        if (parent.status === 'cancelled' || parent.status === 'received') {
+          throw new BusinessError(
+            'This order has nothing left to move to a new order.',
+            'INVALID_STATE',
+          );
+        }
+        if (input.items.length === 0) {
+          throw new BusinessError('Choose at least one line to move.', 'VALIDATION');
+        }
+
+        const lines = draft.purchaseOrderLines.filter((line) => line.orderId === parent.id);
+        const moves = input.items.map((item) => {
+          const line = lines.find((entry) => entry.productId === item.productId);
+          if (!line) {
+            throw new BusinessError('That product is not on this purchase order.', 'VALIDATION');
+          }
+          const outstanding = line.quantity - line.processedQuantity;
+          if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+            throw new BusinessError('Enter a whole quantity of at least 1.', 'VALIDATION');
+          }
+          if (item.quantity > outstanding) {
+            throw new BusinessError(
+              `Only ${outstanding} units are still outstanding on that line.`,
+              'INVALID_QUANTITY',
+            );
+          }
+          return { line, quantity: item.quantity };
+        });
+
+        const now = nowIso();
+        const child: LocalPurchaseOrder = {
+          id: newId(),
+          reference: nextOrderReference(draft, 'purchase_order', input.orderDate ?? parent.orderDate),
+          supplierId: parent.supplierId,
+          companyId: parent.companyId ?? defaultCompanyId(draft),
+          parentOrderId: parent.id,
+          orderDate: input.orderDate ?? parent.orderDate,
+          expectedDeliveryDate: input.expectedDeliveryDate ?? parent.expectedDeliveryDate,
+          destinationWarehouseId: parent.destinationWarehouseId,
+          terms: parent.terms,
+          notes: input.notes ?? `Branched from ${parent.reference}`,
+          status: 'draft',
+          transactionId: null,
+          createdAt: now,
+          updatedAt: now,
+        };
+        draft.purchaseOrders.push(child);
+
+        moves.forEach(({ line, quantity }) => {
+          draft.purchaseOrderLines.push({
+            id: newId(),
+            orderId: child.id,
+            productId: line.productId,
+            quantity,
+            unitPrice: line.unitPrice,
+            processedQuantity: 0,
+          });
+          // The parent gives the quantity up, so totals never double.
+          line.quantity -= quantity;
+        });
+
+        draft.purchaseOrderLines = draft.purchaseOrderLines.filter(
+          (line) => line.orderId !== parent.id || line.quantity > 0,
+        );
+
+        const remaining = draft.purchaseOrderLines.filter((line) => line.orderId === parent.id);
+        if (remaining.length === 0) {
+          parent.status = 'cancelled';
+        } else if (parent.status === 'ordered' || parent.status === 'partially_received') {
+          const total = remaining.reduce((sum, line) => sum + line.quantity, 0);
+          const processed = remaining.reduce((sum, line) => sum + line.processedQuantity, 0);
+          parent.status = processed >= total ? 'received' : 'partially_received';
+        }
+        parent.updatedAt = now;
+
+        const moved = moves.reduce((sum, move) => sum + move.quantity, 0);
+        recordOrderEvent(
+          draft,
+          'purchase_order',
+          parent.id,
+          'branched',
+          null,
+          parent.status,
+          `Moved ${moved} units to ${child.reference}`,
+        );
+        recordOrderEvent(
+          draft,
+          'purchase_order',
+          child.id,
+          'created',
+          null,
+          'draft',
+          `Branched from ${parent.reference}`,
+        );
+        audit(draft, 'purchase_order.branched', 'purchase_order', parent.id, {
+          reference: parent.reference,
+          child: child.reference,
+          quantity: moved,
+        });
+
+        return purchaseOrderDetail(draft, child);
       });
     },
 
@@ -1513,6 +1793,27 @@ export function createLocalAdapter(
           line.processedQuantity += item.quantity;
         });
 
+        // Every delivery is recorded as a receipt so each supplier invoice stays
+        // attached to its own rows, including deliveries with no invoice number.
+        const receipt: LocalPurchaseReceipt = {
+          id: newId(),
+          orderId: order.id,
+          invoiceNumber: parsed.invoiceNumber ?? null,
+          invoiceDate: parsed.invoiceDate ?? null,
+          receivedAt: now,
+          note: parsed.note ?? null,
+        };
+        draft.purchaseReceipts.push(receipt);
+        parsed.items.forEach((item) => {
+          draft.purchaseReceiptLines.push({
+            id: newId(),
+            receiptId: receipt.id,
+            orderId: order.id,
+            productId: item.productId,
+            quantity: item.quantity,
+          });
+        });
+
         const total = lines.reduce((sum, line) => sum + line.quantity, 0);
         const processed = lines.reduce((sum, line) => sum + line.processedQuantity, 0);
         const previous = order.status;
@@ -1570,7 +1871,8 @@ export function createLocalAdapter(
           draft.documents
             .filter(
               (document) =>
-                document.isDemo || demoTransactionIds.has(document.transactionId),
+                document.isDemo ||
+                demoTransactionIds.has(document.transactionId as string),
             )
             .map((document) => document.id),
         );
@@ -2109,8 +2411,23 @@ export function createLocalAdapter(
     },
 
     async uploadDocument(input): Promise<DocumentRecord> {
-      const transaction = state.transactions.find((item) => item.id === input.transactionId);
-      if (!transaction) throw new BusinessError('Transaction not found.', 'NOT_FOUND');
+      const transaction = input.transactionId
+        ? state.transactions.find((item) => item.id === input.transactionId)
+        : null;
+      if (input.transactionId && !transaction) {
+        throw new BusinessError('Transaction not found.', 'NOT_FOUND');
+      }
+      if (!input.transactionId && !input.orderId) {
+        throw new BusinessError('Attach the file to a record.', 'VALIDATION');
+      }
+      if (input.orderId) {
+        const orderKind = input.orderKind ?? 'sales_order';
+        const exists =
+          orderKind === 'sales_order'
+            ? state.salesOrders.some((order) => order.id === input.orderId)
+            : state.purchaseOrders.some((order) => order.id === input.orderId);
+        if (!exists) throw new BusinessError('Order not found.', 'NOT_FOUND');
+      }
 
       const validationError = validateDocumentFile(input.file, MAX_LOCAL_DOCUMENT_BYTES);
       if (validationError) {
@@ -2122,13 +2439,16 @@ export function createLocalAdapter(
 
       const dataUrl = await fileToDataUrl(input.file);
       const id = newId();
+      const ownerPath = input.transactionId ?? input.orderId ?? 'unfiled';
       const document = {
         id,
-        transactionId: input.transactionId,
+        transactionId: input.transactionId ?? null,
+        orderId: input.orderId ?? null,
+        orderKind: input.orderId ? input.orderKind ?? 'sales_order' : null,
         fileName: input.file.name,
         fileType: input.file.type || 'application/octet-stream',
         fileSize: input.file.size,
-        storagePath: `local/${input.transactionId}/${id}/${input.file.name}`,
+        storagePath: `local/${ownerPath}/${id}/${input.file.name}`,
         isPlaceholder: false,
         isDemo: false,
         notes: input.notes?.trim() || null,
@@ -2149,7 +2469,8 @@ export function createLocalAdapter(
           draft.documents.push(document);
           audit(draft, 'document.uploaded', 'document', id, {
             fileName: document.fileName,
-            transactionReference: transaction.reference,
+            transactionReference: transaction?.reference ?? null,
+            orderId: document.orderId,
           });
           return toDocumentRecord(draft, document);
         });

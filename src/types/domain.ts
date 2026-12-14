@@ -59,6 +59,34 @@ export interface IdentifierType {
   sortOrder: number;
 }
 
+/** A trading entity. Documents carry its letterhead and business details. */
+export interface Company {
+  id: UUID;
+  name: string;
+  address: string | null;
+  gstin: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  logoUrl: string | null;
+  /** At most one company is the default for new documents. */
+  isDefault: boolean;
+  isDemo: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CompanyInput {
+  name: string;
+  address?: string | null;
+  gstin?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  website?: string | null;
+  logoUrl?: string | null;
+  isDefault?: boolean;
+}
+
 export interface Supplier {
   id: UUID;
   name: string;
@@ -251,8 +279,11 @@ export interface TransactionSummary {
 
 export interface DocumentRecord {
   id: UUID;
-  transactionId: UUID;
-  transactionReference: string;
+  transactionId: UUID | null;
+  transactionReference: string | null;
+  /** Set when the file is attached to an order instead of a transaction. */
+  orderId: UUID | null;
+  orderKind: OrderKind | null;
   fileName: string;
   fileType: string;
   fileSize: number;
@@ -356,6 +387,8 @@ export interface SalesOrderSummary {
   totalQuantity: number;
   dispatchedQuantity: number;
   outstandingQuantity: number;
+  companyId: UUID | null;
+  companyName: string | null;
   transactionId: UUID | null;
   transactionReference: string | null;
   createdAt: string;
@@ -385,6 +418,11 @@ export interface PurchaseOrderSummary {
   totalQuantity: number;
   receivedQuantity: number;
   outstandingQuantity: number;
+  companyId: UUID | null;
+  companyName: string | null;
+  /** Set when this order was split from another one. */
+  parentOrderId: UUID | null;
+  parentReference: string | null;
   transactionId: UUID | null;
   transactionReference: string | null;
   createdAt: string;
@@ -396,6 +434,7 @@ export interface PurchaseOrderDetail extends PurchaseOrderSummary {
   notes: string | null;
   lines: OrderLineView[];
   history: OrderEventView[];
+  receipts: PurchaseReceiptView[];
 }
 
 export interface OrderLineInput {
@@ -406,6 +445,7 @@ export interface OrderLineInput {
 
 export interface SalesOrderInput {
   buyerId: UUID;
+  companyId?: UUID | null;
   orderDate: string;
   expectedDispatchDate?: string | null;
   sourceWarehouseId?: UUID | null;
@@ -418,6 +458,7 @@ export interface SalesOrderInput {
 
 export interface PurchaseOrderInput {
   supplierId: UUID;
+  companyId?: UUID | null;
   orderDate: string;
   expectedDeliveryDate?: string | null;
   destinationWarehouseId?: UUID | null;
@@ -429,6 +470,21 @@ export interface PurchaseOrderInput {
 /** Quantities that physically moved in this receipt / dispatch event. */
 export interface OrderMovementInput {
   items: { productId: UUID; quantity: number }[];
+  /** Optional supplier invoice for this delivery. */
+  invoiceNumber?: string | null;
+  invoiceDate?: string | null;
+  note?: string | null;
+}
+
+/** One recorded delivery against a purchase order. */
+export interface PurchaseReceiptView {
+  id: UUID;
+  invoiceNumber: string | null;
+  invoiceDate: string | null;
+  receivedAt: string;
+  note: string | null;
+  totalQuantity: number;
+  lines: { productId: UUID; productCode: string; quantity: number }[];
 }
 
 export interface IncomingGoodsLine {
@@ -527,6 +583,7 @@ export interface TransactionItemInput {
 
 export interface TransactionInput {
   type: TransactionType;
+  companyId?: UUID | null;
   transactionDate: string;
   supplierId?: UUID | null;
   buyerId?: UUID | null;

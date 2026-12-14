@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CheckSquare, FileDown, Printer, Square, X } from 'lucide-react';
+import { ArrowLeft, CheckSquare, Printer, Square, X } from 'lucide-react';
 import type { IdentifierType, ProductRecord } from '@/types/domain';
 import { useAppData } from '@/state/AppDataContext';
 import { useAsync } from '@/hooks/useAsync';
@@ -10,6 +10,10 @@ import { PageHeader, Card, LoadingState, InlineError, EmptyState } from '@/compo
 import { Button } from '@/components/ui/Button';
 import { Input, Select, Checkbox } from '@/components/ui/Field';
 import { Badge } from '@/components/ui/Badge';
+import { ExportMenu } from '@/features/exports/ExportMenu';
+import { exportElementToPdf, exportSpecToPdf } from '@/features/exports/pdf';
+import { exportSpecToDocx } from '@/features/exports/docx';
+import { exportSpecToXlsx } from '@/features/exports/xlsx';
 
 const dimensionUnitLabel = { in: 'in', cm: 'cm' } as const;
 const weightUnitLabel = { kg: 'kg', lb: 'lbs', t: 't' } as const;
@@ -177,6 +181,40 @@ export function CataloguePage() {
     window.print();
   };
 
+  /** Builds the same content as the preview for DOCX and XLSX. */
+  const buildCatalogueSpec = () => {
+    const options = fieldOptions.filter((option) => fields.has(option.key));
+    return {
+      title: 'Product catalogue',
+      subtitle: `${selectedProducts.length} products · ${new Date().toLocaleDateString()}`,
+      columns: options.map((option) => ({ header: option.label, width: 1 })),
+      rows: selectedProducts.map((product) =>
+        options.map((option) => {
+          const value = fieldValue(product, option.key);
+          return Array.isArray(value) ? value.join(', ') : (value ?? '');
+        }),
+      ),
+      fileName: `product-catalogue-${new Date().toISOString().slice(0, 10)}`,
+    };
+  };
+
+  const exportCatalogue = async (format: 'pdf' | 'docx' | 'xlsx') => {
+    if (format === 'docx') {
+      await exportSpecToDocx(buildCatalogueSpec());
+      return;
+    }
+    if (format === 'xlsx') {
+      await exportSpecToXlsx(buildCatalogueSpec());
+      return;
+    }
+    const element = document.querySelector('.catalogue-grid');
+    if (element instanceof HTMLElement) {
+      await exportElementToPdf(element, buildCatalogueSpec().fileName);
+      return;
+    }
+    await exportSpecToPdf(buildCatalogueSpec());
+  };
+
   if (loading && !data) {
     return (
       <div>
@@ -220,15 +258,16 @@ export function CataloguePage() {
                 >
                   Back to selection
                 </Button>
-                <Button variant="primary" icon={<FileDown className="h-3.5 w-3.5" />} onClick={exportPdf}>
-                  Export PDF
+                <Button variant="secondary" icon={<Printer className="h-3.5 w-3.5" />} onClick={exportPdf}>
+                  Print
                 </Button>
+                <ExportMenu onExport={exportCatalogue} />
               </>
             }
           />
           <p className="mb-4 text-[13px] text-slate-500 print-hide">
-            Export opens the browser print dialog. Choose “Save as PDF” to download the catalogue;
-            headers and controls are not included.
+            Export creates a real PDF, Word or Excel file from the products you selected. Print
+            still opens the browser dialog, and headers and controls are never included.
           </p>
         </div>
 

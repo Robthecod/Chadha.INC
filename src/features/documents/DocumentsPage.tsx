@@ -75,10 +75,10 @@ export function DocumentsPage() {
           onClick={(event) => event.stopPropagation()}
           className="font-mono text-[13px] font-medium text-accent-700 hover:underline"
         >
-          {row.transactionReference}
+          {row.transactionReference ?? 'Not linked'}
         </Link>
       ),
-      sortValue: (row) => row.transactionReference,
+      sortValue: (row) => row.transactionReference ?? '',
       hideBelow: 'lg',
     },
     {

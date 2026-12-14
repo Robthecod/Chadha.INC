@@ -24,6 +24,7 @@ import { BillingPage } from '@/features/billing/BillingPage';
 import { CataloguePage } from '@/features/products/catalogue/CataloguePage';
 import { DataManagementPage } from '@/features/data/DataManagementPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
+import { CompaniesPage } from '@/features/companies/CompaniesPage';
 import { HeroSplash } from '@/features/splash/SplashClient';
 
 /** Emitted so a page can open its own form when a shortcut asks for it. */
@@ -211,6 +212,7 @@ export default function App() {
                 <Route path="/buyers" element={<BuyersPage />} />
                 <Route path="/documents" element={<DocumentsPage />} />
                 <Route path="/data" element={<DataManagementPage />} />
+                <Route path="/companies" element={<CompaniesPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>

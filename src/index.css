@@ -344,6 +344,8 @@
 .catalogue-card {
   display: flex;
   gap: 12px;
+  min-width: 0;
+  overflow: hidden;
   break-inside: avoid;
   page-break-inside: avoid;
   border: 1px solid #e2e8f0;
@@ -446,24 +448,41 @@
   color: #0f172a;
 }
 
+.catalogue-card-body {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
 .catalogue-fields {
   margin-top: 6px;
   display: grid;
   gap: 2px;
+  min-width: 0;
 }
 
 .catalogue-field {
   display: flex;
   gap: 6px;
+  min-width: 0;
   font-size: 11px;
   line-height: 1.4;
 }
 
 .catalogue-field dt {
-  min-width: 32mm;
+  flex: 0 0 auto;
+  max-width: 32mm;
   color: #64748b;
+  overflow-wrap: anywhere;
 }
 
 .catalogue-field dd {
+  min-width: 0;
   color: #1e293b;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.catalogue-title {
+  overflow-wrap: anywhere;
 }

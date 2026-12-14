@@ -55,10 +55,26 @@ export interface LocalProductImage {
   createdAt: string;
 }
 
+export interface LocalCompany {
+  id: string;
+  name: string;
+  address: string | null;
+  gstin: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  logoUrl: string | null;
+  isDefault: boolean;
+  isDemo: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LocalSalesOrder {
   id: string;
   reference: string;
   buyerId: string;
+  companyId: string | null;
   orderDate: string;
   expectedDispatchDate: string | null;
   sourceWarehouseId: string | null;
@@ -76,6 +92,8 @@ export interface LocalPurchaseOrder {
   id: string;
   reference: string;
   supplierId: string;
+  companyId: string | null;
+  parentOrderId: string | null;
   orderDate: string;
   expectedDeliveryDate: string | null;
   destinationWarehouseId: string | null;
@@ -126,6 +144,7 @@ export interface LocalTransaction {
   id: string;
   reference: string;
   type: TransactionType;
+  companyId: string | null;
   status: TransactionStatus;
   transactionDate: string;
   supplierId: string | null;
@@ -158,7 +177,10 @@ export interface LocalMovement {
 
 export interface LocalDocument {
   id: string;
-  transactionId: string;
+  transactionId: string | null;
+  /** Orders can hold attachments as well as transactions. */
+  orderId?: string | null;
+  orderKind?: 'sales_order' | 'purchase_order' | null;
   fileName: string;
   fileType: string;
   fileSize: number;
@@ -167,6 +189,23 @@ export interface LocalDocument {
   isDemo: boolean;
   notes: string | null;
   uploadedAt: string;
+}
+
+export interface LocalPurchaseReceipt {
+  id: string;
+  orderId: string;
+  invoiceNumber: string | null;
+  invoiceDate: string | null;
+  receivedAt: string;
+  note: string | null;
+}
+
+export interface LocalPurchaseReceiptLine {
+  id: string;
+  receiptId: string;
+  orderId: string;
+  productId: string;
+  quantity: number;
 }
 
 export interface LocalAuditLog {
@@ -187,6 +226,7 @@ export interface LocalCounter {
 export interface LocalState {
   version: number;
   seededAt: string | null;
+  companies: LocalCompany[];
   warehouses: Warehouse[];
   identifierTypes: IdentifierType[];
   products: LocalProduct[];
@@ -199,6 +239,8 @@ export interface LocalState {
   salesOrderLines: LocalOrderLine[];
   purchaseOrders: LocalPurchaseOrder[];
   purchaseOrderLines: LocalOrderLine[];
+  purchaseReceipts: LocalPurchaseReceipt[];
+  purchaseReceiptLines: LocalPurchaseReceiptLine[];
   orderEvents: LocalOrderEvent[];
   transactions: LocalTransaction[];
   transactionItems: LocalTransactionItem[];
@@ -214,6 +256,7 @@ export function emptyState(): LocalState {
   return {
     version: STATE_VERSION,
     seededAt: null,
+    companies: [],
     warehouses: [],
     identifierTypes: [],
     products: [],
@@ -226,6 +269,8 @@ export function emptyState(): LocalState {
     salesOrderLines: [],
     purchaseOrders: [],
     purchaseOrderLines: [],
+    purchaseReceipts: [],
+    purchaseReceiptLines: [],
     orderEvents: [],
     transactions: [],
     transactionItems: [],

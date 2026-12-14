@@ -33,6 +33,23 @@ export function buildSeedState(): LocalState {
   const balances = deriveBalances(state);
   const now = nowIso();
 
+  // Every workspace needs at least one trading company for document headers.
+  const defaultCompanyId = 'seed-company-chadha-inc';
+  state.companies.push({
+    id: defaultCompanyId,
+    name: 'Chadha INC',
+    address: null,
+    gstin: null,
+    phone: null,
+    email: null,
+    website: null,
+    logoUrl: null,
+    isDefault: true,
+    isDemo: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+
   const productIds = new Map<string, string>();
   const supplierIds = new Map<string, string>();
   const buyerIds = new Map<string, string>();
@@ -197,6 +214,7 @@ export function buildSeedState(): LocalState {
       id: transactionId,
       reference,
       type,
+      companyId: defaultCompanyId,
       status,
       transactionDate: date,
       supplierId,

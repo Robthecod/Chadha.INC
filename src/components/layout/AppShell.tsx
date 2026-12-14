@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   Boxes,
+  Building2,
   Cloud,
   ClipboardList,
   Database,
@@ -42,6 +43,7 @@ const navigation = [
   {
     label: 'Partners',
     items: [
+      { to: '/companies', label: 'Companies', icon: Building2 },
       { to: '/suppliers', label: 'Suppliers', icon: Truck },
       { to: '/buyers', label: 'Buyers', icon: Handshake },
     ],

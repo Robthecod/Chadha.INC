@@ -155,6 +155,24 @@ export const productSchema = z
     });
   });
 
+export const companySchema = z.object({
+  name: z.string().trim().min(2, 'Enter a company name').max(160),
+  address: optionalText(600),
+  gstin: optionalText(30),
+  phone: optionalText(60),
+  email: z
+    .union([z.string().trim().max(160), z.null()])
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null))
+    .refine((v) => v === null || z.string().email().safeParse(v).success, 'Enter a valid email'),
+  website: optionalText(160),
+  logoUrl: z
+    .union([z.string().trim().max(400), z.null()])
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  isDefault: z.boolean().optional(),
+});
+
 export const supplierSchema = z.object({
   name: z.string().trim().min(2, 'Enter a name').max(160),
   contactName: optionalText(120),
@@ -184,6 +202,7 @@ export const transactionItemSchema = z.object({
 export const transactionSchema = z
   .object({
     type: transactionTypeSchema,
+    companyId: z.string().nullable().optional(),
     transactionDate: isoDate,
     supplierId: z.string().nullable().optional(),
     buyerId: z.string().nullable().optional(),
@@ -322,6 +341,7 @@ function orderItems() {
 export const salesOrderSchema = z
   .object({
     buyerId: z.string().min(1, 'Select the customer'),
+    companyId: z.string().nullable().optional(),
     orderDate: isoDate,
     expectedDispatchDate: optionalIsoDate,
     sourceWarehouseId: z.string().nullable().optional(),
@@ -348,6 +368,7 @@ export const salesOrderSchema = z
 export const purchaseOrderSchema = z
   .object({
     supplierId: z.string().min(1, 'Select the supplier'),
+    companyId: z.string().nullable().optional(),
     orderDate: isoDate,
     expectedDeliveryDate: optionalIsoDate,
     destinationWarehouseId: z.string().nullable().optional(),
@@ -370,6 +391,12 @@ export const purchaseOrderSchema = z
   });
 
 export const orderMovementSchema = z.object({
+  invoiceNumber: optionalText(60),
+  invoiceDate: z
+    .union([z.string().trim().max(20), z.null()])
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
+  note: optionalText(500),
   items: z
     .array(
       z.object({

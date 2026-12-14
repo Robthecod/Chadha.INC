@@ -9,7 +9,14 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { Input } from '@/components/ui/Field';
+import { Field, Input } from '@/components/ui/Field';
+import { OrderAttachments } from './OrderAttachments';
+import { ExportMenu } from '@/features/exports/ExportMenu';
+import { buildOrderExportSpec } from '@/features/exports/orderExport';
+import { exportSpecToPdf } from '@/features/exports/pdf';
+import { exportSpecToDocx } from '@/features/exports/docx';
+import { exportSpecToXlsx } from '@/features/exports/xlsx';
+import type { Company } from '@/types/domain';
 import { errorMessage } from '@/lib/errors';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 
@@ -34,13 +41,18 @@ export function OrderDetailModal({
   onClose: () => void;
   onEdit: () => void;
 }) {
-  const { refresh } = useAppData();
+  const { db, refresh } = useAppData();
+  const [companies, setCompanies] = useState<Company[]>([]);
   const toast = useToast();
   const [pending, setPending] = useState<PendingAction>(null);
   const [moving, setMoving] = useState(false);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState('');
+  const [branching, setBranching] = useState(false);
+  const [branchQuantities, setBranchQuantities] = useState<Record<string, string>>({});
 
   const editable = order.status === 'draft' || order.status === 'pending_confirmation';
   const canSubmit = order.status === 'draft';
@@ -52,8 +64,23 @@ export function OrderDetailModal({
   const canCancel = !['cancelled', 'completed', 'received'].includes(order.status);
 
   useEffect(() => {
+    let active = true;
+    db.listCompanies()
+      .then((rows) => {
+        if (active) setCompanies(rows);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [db]);
+
+  useEffect(() => {
     setPending(null);
     setMoving(false);
+    setBranching(false);
+    setInvoiceNumber('');
+    setInvoiceDate('');
     setFormError(null);
     setQuantities(
       Object.fromEntries(
@@ -123,7 +150,11 @@ export function OrderDetailModal({
 
     setBusy(true);
     try {
-      await api.moveOrder(order.id, { items });
+      await api.moveOrder(order.id, {
+        items,
+        invoiceNumber: invoiceNumber.trim() || null,
+        invoiceDate: invoiceDate || null,
+      });
       toast.success(
         api.kind === 'sales' ? 'Dispatch recorded' : 'Goods receipt recorded',
         api.kind === 'sales'
@@ -151,6 +182,19 @@ export function OrderDetailModal({
           <Button variant="secondary" onClick={onClose}>
             Close
           </Button>
+          <ExportMenu
+            onExport={async (format) => {
+              const company = companies.find((row) => row.id === order.companyId) ?? null;
+              const spec = buildOrderExportSpec({
+                order,
+                company,
+                kind: api.kind === 'sales' ? 'sales' : 'purchase',
+              });
+              if (format === 'docx') await exportSpecToDocx(spec);
+              else if (format === 'xlsx') await exportSpecToXlsx(spec);
+              else await exportSpecToPdf(spec);
+            }}
+          />
           {editable ? (
             <Button variant="secondary" icon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit}>
               Edit
@@ -224,6 +268,12 @@ export function OrderDetailModal({
           <div>
             <p className="text-[13px] text-slate-500">{api.partyLabel}</p>
             <p className="mt-0.5 text-[13px] font-medium text-slate-800">{order.partyName}</p>
+          </div>
+          <div>
+            <p className="text-[13px] text-slate-500">Company</p>
+            <p className="mt-0.5 text-[13px] font-medium text-slate-800">
+              {order.companyName ?? 'Not set'}
+            </p>
           </div>
           <div>
             <p className="text-[13px] text-slate-500">{api.dateLabel}</p>
@@ -322,6 +372,30 @@ export function OrderDetailModal({
                 </div>
               ))}
             </div>
+            {api.kind === 'purchase' ? (
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <Field
+                  label="Supplier invoice number"
+                  htmlFor="receiptInvoice"
+                  hint="Optional. Use it when this delivery arrives on its own invoice."
+                >
+                  <Input
+                    id="receiptInvoice"
+                    value={invoiceNumber}
+                    onChange={(event) => setInvoiceNumber(event.target.value)}
+                    placeholder="INV-001"
+                  />
+                </Field>
+                <Field label="Invoice date" htmlFor="receiptInvoiceDate" hint="Optional.">
+                  <Input
+                    id="receiptInvoiceDate"
+                    type="date"
+                    value={invoiceDate}
+                    onChange={(event) => setInvoiceDate(event.target.value)}
+                  />
+                </Field>
+              </div>
+            ) : null}
             {formError ? <p className="field-error mt-2">{formError}</p> : null}
             <div className="mt-3 flex gap-2">
               <Button variant="primary" size="sm" loading={busy} onClick={submitMovement}>
@@ -359,6 +433,114 @@ export function OrderDetailModal({
             ) : null}
           </div>
         )}
+
+        {api.kind === 'purchase' && order.receipts.length > 0 ? (
+          <div>
+            <p className="mb-2 text-[13px] font-semibold text-slate-500">Deliveries and invoices</p>
+            <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+              {order.receipts.map((receipt) => (
+                <li key={receipt.id} className="px-3 py-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p className="text-[13px] font-medium text-slate-800">
+                      {receipt.invoiceNumber ? `Invoice ${receipt.invoiceNumber}` : 'No invoice number'}
+                    </p>
+                    <p className="text-[12px] text-slate-500">
+                      {receipt.invoiceDate ? `Invoice date ${formatDate(receipt.invoiceDate)} - ` : ''}
+                      Recorded {formatDate(receipt.receivedAt)}
+                    </p>
+                  </div>
+                  <p className="mt-0.5 text-[12px] text-slate-500">
+                    {receipt.lines
+                      .map((line) => line.productCode + ' x ' + formatNumber(line.quantity))
+                      .join(' - ')}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {api.kind === 'purchase' && api.branchOrder && order.outstandingQuantity > 0 && canMove ? (
+          <div className="rounded-lg border border-slate-200 p-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[13px] font-semibold text-slate-800">Split this order</p>
+                <p className="mt-0.5 text-[13px] text-slate-600">
+                  Move part of the outstanding quantity to a new purchase order. This order gives the
+                  quantity up, so nothing is counted twice.
+                </p>
+              </div>
+              <Button size="sm" variant="secondary" onClick={() => setBranching((value) => !value)}>
+                {branching ? 'Close' : 'Split'}
+              </Button>
+            </div>
+            {branching ? (
+              <div className="mt-3 space-y-2">
+                {order.lines
+                  .filter((line) => line.outstandingQuantity > 0)
+                  .map((line) => (
+                    <div key={line.productId} className="flex items-center gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono text-[13px] text-slate-800">{line.productCode}</p>
+                        <p className="text-[12px] text-slate-500">
+                          {formatNumber(line.outstandingQuantity)} {line.unit} outstanding
+                        </p>
+                      </div>
+                      <Input
+                        aria-label={line.productCode + ' to move'}
+                        type="number"
+                        min={0}
+                        max={line.outstandingQuantity}
+                        step={1}
+                        value={branchQuantities[line.productId] ?? ''}
+                        onChange={(event) =>
+                          setBranchQuantities((current) => ({
+                            ...current,
+                            [line.productId]: event.target.value,
+                          }))
+                        }
+                        className="w-24"
+                      />
+                    </div>
+                  ))}
+                {formError ? <p className="field-error">{formError}</p> : null}
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={busy}
+                  onClick={async () => {
+                    setFormError(null);
+                    const items = Object.entries(branchQuantities)
+                      .map(([productId, raw]) => ({ productId, quantity: Number(raw) }))
+                      .filter((item) => Number.isInteger(item.quantity) && item.quantity > 0);
+                    if (items.length === 0) {
+                      setFormError('Enter a quantity to move.');
+                      return;
+                    }
+                    setBusy(true);
+                    try {
+                      await api.branchOrder!(order.id, items);
+                      toast.success('Order split', 'The new order is in Draft.');
+                      refresh();
+                      onClose();
+                    } catch (caught) {
+                      setFormError(errorMessage(caught));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Create split order
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <OrderAttachments
+          orderId={order.id}
+          orderKind={api.kind === 'sales' ? 'sales_order' : 'purchase_order'}
+        />
 
         <div>
           <p className="mb-2 text-[13px] font-semibold text-slate-500">History</p>

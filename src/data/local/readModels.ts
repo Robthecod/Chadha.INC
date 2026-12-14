@@ -201,7 +201,9 @@ export function toDocumentRecord(state: LocalState, document: LocalDocument): Do
   return {
     id: document.id,
     transactionId: document.transactionId,
-    transactionReference: tx?.reference ?? '—',
+    transactionReference: tx?.reference ?? null,
+    orderId: document.orderId ?? null,
+    orderKind: document.orderKind ?? null,
     fileName: document.fileName,
     fileType: document.fileType,
     fileSize: document.fileSize,

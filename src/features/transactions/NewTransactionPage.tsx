@@ -42,18 +42,20 @@ export function NewTransactionPage() {
       : 'purchase';
 
   const { data, loading, error, reload } = useAsync(async () => {
-    const [products, suppliers, buyers, warehouses, inventory] = await Promise.all([
+    const [products, suppliers, buyers, warehouses, inventory, companies] = await Promise.all([
       db.listProducts(),
       db.listSuppliers(),
       db.listBuyers(),
       db.listWarehouses(),
       db.listInventory(),
+      db.listCompanies(),
     ]);
-    return { products, suppliers, buyers, warehouses, inventory };
+    return { products, suppliers, buyers, warehouses, inventory, companies };
   }, []);
 
   const [type, setType] = useState<Exclude<TransactionType, 'adjustment'>>(initialType);
   const [date, setDate] = useState(todayIsoDate());
+  const [companyId, setCompanyId] = useState('');
   const [supplierId, setSupplierId] = useState('');
   const [buyerId, setBuyerId] = useState('');
   const [sourceId, setSourceId] = useState('');
@@ -66,6 +68,13 @@ export function NewTransactionPage() {
 
   useEffect(() => {
     if (!data) return;
+    setCompanyId(
+      (current) =>
+        current ||
+        data.companies.find((company) => company.isDefault)?.id ||
+        data.companies[0]?.id ||
+        '',
+    );
     setSupplierId((current) => current || data.suppliers[0]?.id || '');
     setBuyerId((current) => current || data.buyers[0]?.id || '');
     setSourceId((current) => current || data.warehouses[0]?.id || '');
@@ -102,6 +111,7 @@ export function NewTransactionPage() {
 
     const parsed = transactionSchema.safeParse({
       type,
+      companyId: companyId || null,
       transactionDate: date,
       supplierId: type === 'purchase' ? supplierId : null,
       buyerId: type === 'sale' ? buyerId : null,
@@ -211,6 +221,20 @@ export function NewTransactionPage() {
               ) : null}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Company" htmlFor="tx-company" hint="Used on exported documents for this transaction.">
+                  <Select
+                    id="tx-company"
+                    value={companyId}
+                    onChange={(event) => setCompanyId(event.target.value)}
+                  >
+                    <option value="">No company</option>
+                    {(data?.companies ?? []).map((company) => (
+                      <option key={company.id} value={company.id}>
+                        {company.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
                 <Field label="Transaction date" required htmlFor="tx-date" error={errors.transactionDate}>
                   <Input
                     id="tx-date"

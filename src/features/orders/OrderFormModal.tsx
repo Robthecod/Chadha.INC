@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { ProductPicker } from '@/components/ui/ProductPicker';
 import { eventToCombo, normalizeCombo, usePreferences } from '@/state/preferences';
-import type { Buyer, ProductRecord, Supplier, Warehouse } from '@/types/domain';
+import type { Buyer, Company, ProductRecord, Supplier, Warehouse } from '@/types/domain';
 import { useAppData } from '@/state/AppDataContext';
 import { useToast } from '@/components/ui/Toast';
 import { Modal } from '@/components/ui/Modal';
@@ -21,6 +21,7 @@ interface LineRow {
 
 interface FormState {
   partyId: string;
+  companyId: string;
   orderDate: string;
   expectedDate: string;
   warehouseId: string;
@@ -30,9 +31,14 @@ interface FormState {
   lines: LineRow[];
 }
 
-function blankForm(parties: (Buyer | Supplier)[], warehouses: Warehouse[]): FormState {
+function blankForm(
+  parties: (Buyer | Supplier)[],
+  warehouses: Warehouse[],
+  companies: Company[],
+): FormState {
   return {
     partyId: parties[0]?.id ?? '',
+    companyId: companies.find((company) => company.isDefault)?.id ?? companies[0]?.id ?? '',
     orderDate: todayIsoDate(),
     expectedDate: '',
     warehouseId: warehouses[0]?.id ?? '',
@@ -43,9 +49,15 @@ function blankForm(parties: (Buyer | Supplier)[], warehouses: Warehouse[]): Form
   };
 }
 
-function fromOrder(order: NormalizedOrderDetail, parties: (Buyer | Supplier)[]): FormState {
+function fromOrder(
+  order: NormalizedOrderDetail,
+  parties: (Buyer | Supplier)[],
+  companies: Company[],
+): FormState {
   return {
     partyId: order.partyId || parties[0]?.id || '',
+    companyId:
+      order.companyId || companies.find((company) => company.isDefault)?.id || companies[0]?.id || '',
     orderDate: order.orderDate,
     expectedDate: order.expectedDate ?? '',
     warehouseId: order.warehouseId ?? '',
@@ -67,6 +79,7 @@ export function OrderFormModal({
   parties,
   warehouses,
   products,
+  companies,
   onClose,
 }: {
   api: OrderApi;
@@ -75,12 +88,13 @@ export function OrderFormModal({
   parties: (Buyer | Supplier)[];
   warehouses: Warehouse[];
   products: ProductRecord[];
+  companies: Company[];
   onClose: () => void;
 }) {
   const { refresh } = useAppData();
   const toast = useToast();
   const { preferences, shortcutLabel } = usePreferences();
-  const [form, setForm] = useState<FormState>(() => blankForm(parties, warehouses));
+  const [form, setForm] = useState<FormState>(() => blankForm(parties, warehouses, companies));
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [focusRow, setFocusRow] = useState<number | null>(null);
@@ -102,7 +116,7 @@ export function OrderFormModal({
 
   useEffect(() => {
     if (!open) return;
-    setForm(order ? fromOrder(order, parties) : blankForm(parties, warehouses));
+    setForm(order ? fromOrder(order, parties, companies) : blankForm(parties, warehouses, companies));
     setFormError(null);
     setBusy(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -154,6 +168,7 @@ export function OrderFormModal({
       await api.saveOrder(
         {
           partyId: form.partyId,
+          companyId: form.companyId || null,
           orderDate: form.orderDate,
           expectedDate: form.expectedDate || null,
           warehouseId: form.warehouseId || null,
@@ -207,6 +222,20 @@ export function OrderFormModal({
         ) : null}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Company" htmlFor="orderCompany" hint="Sets the letterhead used when this order is exported.">
+            <Select
+              id="orderCompany"
+              value={form.companyId}
+              onChange={(event) => update('companyId', event.target.value)}
+            >
+              <option value="">No company</option>
+              {companies.map((company) => (
+                <option key={company.id} value={company.id}>
+                  {company.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <Field label={api.partyLabel} required htmlFor="orderParty">
             <Select
               id="orderParty"

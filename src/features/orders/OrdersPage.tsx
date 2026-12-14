@@ -38,13 +38,14 @@ export function OrdersPage({ kind }: { kind: OrderKind }) {
   );
 
   const { data, loading, error, reload } = useAsync(async () => {
-    const [orders, parties, warehouses, products] = await Promise.all([
+    const [orders, parties, warehouses, products, companies] = await Promise.all([
       api.listOrders(),
       kind === 'sales' ? db.listBuyers() : db.listSuppliers(),
       db.listWarehouses(),
       db.listProducts(),
+      db.listCompanies(),
     ]);
-    return { orders, parties, warehouses, products };
+    return { orders, parties, warehouses, products, companies };
   }, [api]);
 
   const [search, setSearch] = useState('');
@@ -58,6 +59,7 @@ export function OrdersPage({ kind }: { kind: OrderKind }) {
   const orders = data?.orders ?? [];
   const parties = (data?.parties ?? []) as (Buyer | Supplier)[];
   const warehouses = (data?.warehouses ?? []) as Warehouse[];
+  const companies = data?.companies ?? [];
   const products = (data?.products ?? []) as ProductRecord[];
 
   const filtered = useMemo(() => {
@@ -334,6 +336,7 @@ export function OrdersPage({ kind }: { kind: OrderKind }) {
           parties={parties}
           warehouses={warehouses.filter((warehouse) => warehouse.isActive)}
           products={products.filter((product) => product.isActive)}
+          companies={companies}
           onClose={() => {
             setFormOpen(false);
             setEditing(null);

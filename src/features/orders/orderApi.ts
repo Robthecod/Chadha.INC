@@ -3,6 +3,7 @@ import type {
   OrderEventView,
   OrderLineView,
   PurchaseOrderStatus,
+  PurchaseReceiptView,
   SalesOrderStatus,
 } from '@/types/domain';
 
@@ -30,6 +31,9 @@ export interface NormalizedOrderSummary {
   totalQuantity: number;
   processedQuantity: number;
   outstandingQuantity: number;
+  companyId: string | null;
+  companyName: string | null;
+  parentReference: string | null;
   transactionId: string | null;
   transactionReference: string | null;
   createdAt: string;
@@ -42,10 +46,12 @@ export interface NormalizedOrderDetail extends NormalizedOrderSummary {
   deliveryDetails: string | null;
   lines: OrderLineView[];
   history: OrderEventView[];
+  receipts: PurchaseReceiptView[];
 }
 
 export interface OrderFormInput {
   partyId: string;
+  companyId: string | null;
   orderDate: string;
   expectedDate: string | null;
   warehouseId: string | null;
@@ -57,6 +63,9 @@ export interface OrderFormInput {
 
 export interface OrderMovement {
   items: { productId: string; quantity: number }[];
+  invoiceNumber?: string | null;
+  invoiceDate?: string | null;
+  note?: string | null;
 }
 
 export interface OrderApi {
@@ -78,6 +87,8 @@ export interface OrderApi {
   cancelOrder(id: string): Promise<void>;
   /** Sales: dispatch. Purchase: goods receipt. */
   moveOrder(id: string, movement: OrderMovement): Promise<void>;
+  /** Purchase only: split the outstanding quantity into a new draft order. */
+  branchOrder?(id: string, items: { productId: string; quantity: number }[]): Promise<void>;
 }
 
 export const orderStatusLabel: Record<string, string> = {
@@ -118,6 +129,9 @@ export function salesOrderApi(db: DataAdapter): OrderApi {
         totalQuantity: order.totalQuantity,
         processedQuantity: order.dispatchedQuantity,
         outstandingQuantity: order.outstandingQuantity,
+        companyId: order.companyId,
+        companyName: order.companyName,
+        parentReference: null,
         transactionId: order.transactionId,
         transactionReference: order.transactionReference,
         createdAt: order.createdAt,
@@ -140,6 +154,9 @@ export function salesOrderApi(db: DataAdapter): OrderApi {
         totalQuantity: order.totalQuantity,
         processedQuantity: order.dispatchedQuantity,
         outstandingQuantity: order.outstandingQuantity,
+        companyId: order.companyId,
+        companyName: order.companyName,
+        parentReference: null,
         transactionId: order.transactionId,
         transactionReference: order.transactionReference,
         createdAt: order.createdAt,
@@ -149,12 +166,14 @@ export function salesOrderApi(db: DataAdapter): OrderApi {
         deliveryDetails: order.deliveryDetails,
         lines: order.lines,
         history: order.history,
+        receipts: [],
       };
     },
     async saveOrder(input, id) {
       await db.saveSalesOrder(
         {
           buyerId: input.partyId,
+          companyId: input.companyId,
           orderDate: input.orderDate,
           expectedDispatchDate: input.expectedDate,
           sourceWarehouseId: input.warehouseId,
@@ -208,6 +227,9 @@ export function purchaseOrderApi(db: DataAdapter): OrderApi {
         totalQuantity: order.totalQuantity,
         processedQuantity: order.receivedQuantity,
         outstandingQuantity: order.outstandingQuantity,
+        companyId: order.companyId,
+        companyName: order.companyName,
+        parentReference: order.parentReference,
         transactionId: order.transactionId,
         transactionReference: order.transactionReference,
         createdAt: order.createdAt,
@@ -230,6 +252,9 @@ export function purchaseOrderApi(db: DataAdapter): OrderApi {
         totalQuantity: order.totalQuantity,
         processedQuantity: order.receivedQuantity,
         outstandingQuantity: order.outstandingQuantity,
+        companyId: order.companyId,
+        companyName: order.companyName,
+        parentReference: order.parentReference,
         transactionId: order.transactionId,
         transactionReference: order.transactionReference,
         createdAt: order.createdAt,
@@ -239,12 +264,14 @@ export function purchaseOrderApi(db: DataAdapter): OrderApi {
         deliveryDetails: null,
         lines: order.lines,
         history: order.history,
+        receipts: order.receipts,
       };
     },
     async saveOrder(input, id) {
       await db.savePurchaseOrder(
         {
           supplierId: input.partyId,
+          companyId: input.companyId,
           orderDate: input.orderDate,
           expectedDeliveryDate: input.expectedDate,
           destinationWarehouseId: input.warehouseId,
@@ -266,6 +293,9 @@ export function purchaseOrderApi(db: DataAdapter): OrderApi {
     },
     async moveOrder(id, movement) {
       await db.receivePurchaseOrder(id, movement);
+    },
+    async branchOrder(id, items) {
+      await db.branchPurchaseOrder(id, { items });
     },
   };
 }
