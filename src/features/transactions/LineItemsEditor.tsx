@@ -1,8 +1,11 @@
+import { useEffect, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { ProductRecord } from '@/types/domain';
 import { formatNumber } from '@/lib/format';
 import { Button } from '@/components/ui/Button';
-import { Input, Select } from '@/components/ui/Field';
+import { Input } from '@/components/ui/Field';
+import { ProductPicker } from '@/components/ui/ProductPicker';
+import { eventToCombo, normalizeCombo, usePreferences } from '@/state/preferences';
 
 export interface DraftLine {
   productId: string;
@@ -24,54 +27,78 @@ export function LineItemsEditor({
   stockHint?: { warehouseLabel: string; quantityFor: (productId: string) => number };
   signed?: boolean;
 }) {
+  const { preferences, shortcutLabel } = usePreferences();
+  const [focusRow, setFocusRow] = useState<number | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+
   const total = lines.reduce((sum, line) => {
     const quantity = Number(line.quantity);
     return Number.isFinite(quantity) ? sum + quantity : sum;
   }, 0);
 
+  // Clear the focus request once the new row has mounted.
+  useEffect(() => {
+    if (focusRow === null) return;
+    const timer = window.setTimeout(() => setFocusRow(null), 0);
+    return () => window.clearTimeout(timer);
+  }, [focusRow]);
+
+  const addRow = () => {
+    onChange([...lines, { productId: '', quantity: '' }]);
+    setFocusRow(lines.length);
+  };
+
+  const rowShortcut = normalizeCombo(preferences.shortcuts['add-row']);
+
   return (
-    <div>
-      <div className="mb-2 flex items-center justify-between">
+    <div
+      ref={containerRef}
+      onKeyDown={(event) => {
+        if (eventToCombo(event) !== rowShortcut) return;
+        event.preventDefault();
+        addRow();
+      }}
+    >
+      <div className="mb-2 flex items-start justify-between gap-3">
         <div>
           <p className="text-[13px] font-medium text-slate-600">
             Products <span className="text-rose-500">*</span>
           </p>
-          <p className="text-[13px] text-slate-500">One line per product. Quantities are whole units.</p>
+          <p className="text-[13px] text-slate-500">
+            One line per product. Picking a product on the last line adds the next line for you.
+          </p>
         </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          icon={<Plus className="h-3.5 w-3.5" />}
-          onClick={() => onChange([...lines, { productId: '', quantity: '' }])}
-        >
-          Add line
-        </Button>
+        <div className="flex flex-none items-center gap-2">
+          <span className="hidden text-[12px] text-slate-400 sm:inline">{shortcutLabel('add-row')}</span>
+          <Button size="sm" variant="secondary" icon={<Plus className="h-3.5 w-3.5" />} onClick={addRow}>
+            Add product
+          </Button>
+        </div>
       </div>
 
       <div className="space-y-2">
         {lines.map((line, index) => {
           const product = products.find((item) => item.id === line.productId);
+          const isLast = index === lines.length - 1;
           return (
             <div key={index} className="rounded-lg border border-slate-200 p-2">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_110px_auto]">
                 <div>
-                  <Select
-                    aria-label={`Product ${index + 1}`}
+                  <ProductPicker
+                    ariaLabel={`Product ${index + 1}`}
+                    products={products}
                     value={line.productId}
                     invalid={Boolean(errors[`items.${index}.productId`])}
-                    onChange={(event) => {
+                    autoFocus={focusRow === index}
+                    onChange={(productId) => {
                       const next = [...lines];
-                      next[index] = { ...next[index], productId: event.target.value };
+                      next[index] = { ...next[index], productId };
+                      // Continuous entry: the last line always offers a fresh row.
+                      if (isLast) next.push({ productId: '', quantity: '' });
                       onChange(next);
+                      if (isLast) setFocusRow(index + 1);
                     }}
-                  >
-                    <option value="">Select product…</option>
-                    {products.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.code} — {option.descriptionEnglish}
-                      </option>
-                    ))}
-                  </Select>
+                  />
                   {errors[`items.${index}.productId`] ? (
                     <p className="field-error">{errors[`items.${index}.productId`]}</p>
                   ) : null}

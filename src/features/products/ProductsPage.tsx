@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FileText, Package, Pencil, Plus, Search, Upload, X } from 'lucide-react';
 import type { ProductRecord } from '@/types/domain';
@@ -87,6 +87,20 @@ export function ProductsPage() {
     setEditing(product);
     setFormOpen(true);
   };
+
+  // Keyboard shortcuts and other screens ask this page to act.
+  useEffect(() => {
+    const onAction = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string }>).detail;
+      if (detail?.id === 'add-product') openCreate();
+      if (detail?.id === 'search-products') {
+        document.getElementById('productSearch')?.focus();
+      }
+    };
+    window.addEventListener('erp:action', onAction);
+    return () => window.removeEventListener('erp:action', onAction);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const columns: Column<ProductRecord>[] = [
     {
@@ -281,6 +295,7 @@ export function ProductsPage() {
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
             <Input
+              id="productSearch"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search products"

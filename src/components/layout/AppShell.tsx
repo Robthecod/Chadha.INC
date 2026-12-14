@@ -16,6 +16,7 @@ import {
   ReceiptText,
   ScanSearch,
   Search,
+  Settings as SettingsIcon,
   ShoppingCart,
   Truck,
   X,
@@ -51,6 +52,10 @@ const navigation = [
       { to: '/documents', label: 'Documents', icon: FolderOpen },
       { to: '/data', label: 'Backup & data', icon: Database },
     ],
+  },
+  {
+    label: 'System',
+    items: [{ to: '/settings', label: 'Settings', icon: SettingsIcon }],
   },
 ];
 

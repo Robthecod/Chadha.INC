@@ -144,6 +144,152 @@
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Dark viewing theme                                                          */
+/*                                                                             */
+/* Screen only: printing and exported documents always keep the light paper     */
+/* style, so a catalogue or invoice never comes out dark.                       */
+/* -------------------------------------------------------------------------- */
+
+@media screen {
+  html.dark {
+    color-scheme: dark;
+    --frame: #0f1214;
+    --sheet: #171b1d;
+    --text: #eceeed;
+    --muted: #a8b0ad;
+    --faint: #8d9693;
+    --border: #2b3133;
+    --rule: #232829;
+    --control: #3a4143;
+  }
+
+  html.dark body {
+    background-color: #0f1214;
+    color: #eceeed;
+  }
+
+  html.dark .surface,
+  html.dark .bg-white {
+    background-color: #171b1d;
+    border-color: #2b3133;
+  }
+
+  /* The shell frame uses an arbitrary colour, so it needs its own rule. */
+  html.dark .bg-\[\#eef1f2\],
+  html.dark .min-h-screen.bg-\[\#eef1f2\] {
+    background-color: #0f1214;
+  }
+
+  html.dark .bg-white\/60,
+  html.dark .bg-white\/65,
+  html.dark .bg-white\/70,
+  html.dark .bg-white\/80 {
+    background-color: rgba(23, 27, 29, 0.85);
+  }
+
+  html.dark .bg-slate-200\/90 {
+    background-color: #2b3133;
+  }
+
+  html.dark .bg-ink-950\/30 {
+    background-color: rgba(0, 0, 0, 0.55);
+  }
+
+  html.dark .hover\:bg-slate-200\/70:hover,
+  html.dark .hover\:bg-slate-200\/55:hover {
+    background-color: #232829;
+  }
+
+  html.dark .bg-slate-50 {
+    background-color: #1d2224;
+  }
+
+  html.dark .bg-slate-100 {
+    background-color: #232829;
+  }
+
+  html.dark .border-slate-100,
+  html.dark .divide-slate-100 > * + * {
+    border-color: #24292b;
+  }
+
+  html.dark .border-slate-200 {
+    border-color: #2b3133;
+  }
+
+  html.dark .border-slate-300 {
+    border-color: #3a4143;
+  }
+
+  html.dark .text-slate-900 {
+    color: #eceeed;
+  }
+
+  html.dark .text-slate-800 {
+    color: #e2e5e4;
+  }
+
+  html.dark .text-slate-700 {
+    color: #ccd1cf;
+  }
+
+  html.dark .text-slate-600 {
+    color: #b0b6b4;
+  }
+
+  html.dark .text-slate-500 {
+    color: #98a09d;
+  }
+
+  html.dark .text-slate-400 {
+    color: #7e8784;
+  }
+
+  html.dark .bg-ink-900 {
+    background-color: #2a3032;
+  }
+
+  html.dark .bg-accent-50 {
+    background-color: #123239;
+  }
+
+  html.dark .text-accent-700,
+  html.dark .text-accent-800,
+  html.dark .text-accent-900 {
+    color: #7cc3d2;
+  }
+
+  html.dark .hover\:bg-white:hover {
+    background-color: #232829;
+  }
+
+  html.dark .hover\:bg-slate-50:hover {
+    background-color: #232829;
+  }
+
+  html.dark .table-base thead th {
+    background-color: #171b1d;
+    border-color: #2b3133;
+    color: #98a09d;
+  }
+
+  html.dark .table-base tbody td {
+    border-color: #24292b;
+    color: #ccd1cf;
+  }
+
+  html.dark input::placeholder,
+  html.dark textarea::placeholder {
+    color: #7e8784;
+  }
+
+  html.dark ::-webkit-scrollbar-thumb {
+    background-color: #3a4143;
+    border-color: transparent;
+  }
+}
+
 /* Catalogue export header — printed and preview only, never on screen. */
 .catalogue-export-header {
   display: none;

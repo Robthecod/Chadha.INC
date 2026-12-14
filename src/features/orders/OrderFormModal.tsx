@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { ProductPicker } from '@/components/ui/ProductPicker';
+import { eventToCombo, normalizeCombo, usePreferences } from '@/state/preferences';
 import type { Buyer, ProductRecord, Supplier, Warehouse } from '@/types/domain';
 import { useAppData } from '@/state/AppDataContext';
 import { useToast } from '@/components/ui/Toast';
@@ -77,9 +79,26 @@ export function OrderFormModal({
 }) {
   const { refresh } = useAppData();
   const toast = useToast();
+  const { preferences, shortcutLabel } = usePreferences();
   const [form, setForm] = useState<FormState>(() => blankForm(parties, warehouses));
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [focusRow, setFocusRow] = useState<number | null>(null);
+
+  const addLine = () => {
+    setForm((current) => ({
+      ...current,
+      lines: [...current.lines, { productId: '', quantity: '1', unitPrice: '' }],
+    }));
+    setFocusRow(form.lines.length);
+  };
+
+  // Release the focus request once the new row has mounted.
+  useEffect(() => {
+    if (focusRow === null) return;
+    const timer = window.setTimeout(() => setFocusRow(null), 0);
+    return () => window.clearTimeout(timer);
+  }, [focusRow]);
 
   useEffect(() => {
     if (!open) return;
@@ -269,7 +288,13 @@ export function OrderFormModal({
           </Field>
         </div>
 
-        <section>
+        <section
+          onKeyDown={(event) => {
+            if (eventToCombo(event) !== normalizeCombo(preferences.shortcuts['add-row'])) return;
+            event.preventDefault();
+            addLine();
+          }}
+        >
           <div className="mb-3 flex items-start justify-between gap-3">
             <div>
               <h3 className="text-[13px] font-semibold text-slate-500">Products</h3>
@@ -278,19 +303,17 @@ export function OrderFormModal({
                 later.
               </p>
             </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<Plus className="h-3.5 w-3.5" />}
-              onClick={() =>
-                update('lines', [
-                  ...form.lines,
-                  { productId: '', quantity: '1', unitPrice: '' },
-                ])
-              }
-            >
-              Add line
-            </Button>
+            <div className="flex flex-none items-center gap-2">
+              <span className="hidden text-[12px] text-slate-400 sm:inline">{shortcutLabel('add-row')}</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Plus className="h-3.5 w-3.5" />}
+                onClick={addLine}
+              >
+                Add product
+              </Button>
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -301,18 +324,16 @@ export function OrderFormModal({
                   key={index}
                   className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 p-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_auto]"
                 >
-                  <Select
-                    aria-label={`Product ${index + 1}`}
+                  <ProductPicker
+                    ariaLabel={`Product ${index + 1}`}
+                    products={products}
                     value={line.productId}
-                    onChange={(event) => updateLine(index, { productId: event.target.value })}
-                  >
-                    <option value="">Select product…</option>
-                    {products.map((row) => (
-                      <option key={row.id} value={row.id}>
-                        {row.code} — {row.descriptionEnglish}
-                      </option>
-                    ))}
-                  </Select>
+                    autoFocus={focusRow === index}
+                    onChange={(productId) => {
+                      updateLine(index, { productId });
+                      if (index === form.lines.length - 1) addLine();
+                    }}
+                  />
                   <Input
                     aria-label={`Quantity ${index + 1}`}
                     type="number"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ClipboardList, Plus, Search, X } from 'lucide-react';
 import { useAppData } from '@/state/AppDataContext';
 import { useAsync } from '@/hooks/useAsync';
@@ -91,6 +91,19 @@ export function OrdersPage({ kind }: { kind: OrderKind }) {
     setEditing(null);
     setFormOpen(true);
   };
+
+  // The matching shortcut opens this page's create dialog.
+  useEffect(() => {
+    const actionId = kind === 'sales' ? 'new-sales-order' : 'new-purchase-order';
+    const onAction = (event: Event) => {
+      const detail = (event as CustomEvent<{ id: string }>).detail;
+      if (detail?.id !== actionId) return;
+      setEditing(null);
+      setFormOpen(true);
+    };
+    window.addEventListener('erp:action', onAction);
+    return () => window.removeEventListener('erp:action', onAction);
+  }, [kind]);
 
   const openEdit = (order: NormalizedOrderDetail) => {
     setSelected(null);
