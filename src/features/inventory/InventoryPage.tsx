@@ -15,7 +15,7 @@ import type { MovementRecord } from '@/types/domain';
 import { useAppData } from '@/state/AppDataContext';
 import { useAsync } from '@/hooks/useAsync';
 import { formatDateTime, formatNumber, formatQuantity, movementTypeLabel } from '@/lib/format';
-import { normalizeCode } from '@/lib/errors';
+import { normalizeCode, normalizeSearch } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import { PageHeader, Card, SectionHeader, LoadingState, InlineError, EmptyState } from '@/components/ui/Layout';
 import { DataTable, type Column } from '@/components/ui/DataTable';
@@ -64,17 +64,39 @@ export function InventoryPage() {
       ? null
       : warehouses.find((warehouse) => warehouse.id === viewWarehouseId) ?? null;
 
+  // Identifiers live on the product, so the stock search reads them from there.
+  const identifierIndex = useMemo(() => {
+    const index = new Map<string, string>();
+    for (const product of data?.products ?? []) {
+      index.set(
+        product.id,
+        normalizeSearch(
+          [
+            ...product.identifiers.map((identifier) => identifier.value),
+            ...product.suppliers.map((link) => link.supplierPartNo),
+            product.applicationBrand ?? '',
+            product.applicationModel ?? '',
+          ].join(' '),
+        ),
+      );
+    }
+    return index;
+  }, [data?.products]);
+
   const rows = useMemo(() => {
-    const query = normalizeCode(search);
+    const query = normalizeSearch(search);
     return (data?.inventory ?? []).filter((row) => {
       if (lowOnly) {
         // The threshold is defined on combined stock across warehouses.
         if (row.lowStockThreshold === 0 || row.total > row.lowStockThreshold) return false;
       }
       if (!query) return true;
-      return `${row.code} ${row.description} ${row.brand ?? ''}`.toUpperCase().includes(query);
+      const haystack = normalizeSearch(
+        `${row.code} ${row.description} ${row.brand ?? ''} ${identifierIndex.get(row.productId) ?? ''}`,
+      );
+      return haystack.includes(query);
     });
-  }, [data?.inventory, search, lowOnly, activeViewWarehouse]);
+  }, [data?.inventory, identifierIndex, search, lowOnly, activeViewWarehouse]);
 
   const filteredMovements = useMemo(() => {
     const query = normalizeCode(movementSearch);

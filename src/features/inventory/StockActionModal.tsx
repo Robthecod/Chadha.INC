@@ -8,6 +8,7 @@ import { formatNumber } from '@/lib/format';
 import { todayIsoDate } from '@/lib/utils';
 import { useAppData } from '@/state/AppDataContext';
 import { Modal } from '@/components/ui/Modal';
+import { ProductPicker } from '@/components/ui/ProductPicker';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Select, Textarea } from '@/components/ui/Field';
 import { useToast } from '@/components/ui/Toast';
@@ -414,23 +415,17 @@ export function StockActionModal({
             {lines.map((line, index) => (
               <div key={index} className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_120px_auto]">
                 <div>
-                  <Select
-                    aria-label={`Product ${index + 1}`}
+                  <ProductPicker
+                    products={products}
                     value={line.productId}
+                    ariaLabel={`Product ${index + 1}`}
                     invalid={Boolean(errors[`items.${index}.productId`])}
-                    onChange={(event) => {
+                    onChange={(productId) => {
                       const next = [...lines];
-                      next[index] = { ...next[index], productId: event.target.value };
+                      next[index] = { ...next[index], productId };
                       setLines(next);
                     }}
-                  >
-                    <option value="">Select product…</option>
-                    {products.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {product.code} — {product.descriptionEnglish}
-                      </option>
-                    ))}
-                  </Select>
+                  />
                   {errors[`items.${index}.productId`] ? (
                     <p className="field-error">{errors[`items.${index}.productId`]}</p>
                   ) : null}
