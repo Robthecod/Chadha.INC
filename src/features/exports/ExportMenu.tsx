@@ -110,7 +110,7 @@ export function ExportMenu({
           aria-expanded={open}
           disabled={disabled}
           onClick={() => setOpen((value) => !value)}
-          className="focus-ring -ml-px flex h-9 w-8 items-center justify-center rounded-r-lg border border-l-0 border-ink-900 bg-ink-900 text-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:bg-ink-800 hover:shadow-lifted active:translate-y-0 active:shadow-pressed disabled:opacity-50"
+          className="focus-ring -ml-px flex h-9 w-8 items-center justify-center rounded-r-lg border border-l-0 border-accent-600 bg-accent-600 text-white shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:bg-accent-700 hover:shadow-lifted active:translate-y-0 active:shadow-pressed disabled:opacity-50"
         >
           <ChevronDown className="h-3.5 w-3.5" />
         </button>
