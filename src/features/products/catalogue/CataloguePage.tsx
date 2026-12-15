@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, Select, Checkbox } from '@/components/ui/Field';
 import { Badge } from '@/components/ui/Badge';
 import { ExportMenu } from '@/features/exports/ExportMenu';
-import { exportElementToPdf, exportSpecToPdf } from '@/features/exports/pdf';
+import { exportCardsToPdf, exportSpecToPdf } from '@/features/exports/pdf';
 import { exportSpecToDocx } from '@/features/exports/docx';
 import { exportSpecToXlsx } from '@/features/exports/xlsx';
 
@@ -213,9 +213,9 @@ export function CataloguePage() {
       await exportSpecToXlsx(buildCatalogueSpec());
       return;
     }
-    const element = document.querySelector('.catalogue-grid');
-    if (element instanceof HTMLElement) {
-      await exportElementToPdf(element, buildCatalogueSpec().fileName);
+    const cards = Array.from(document.querySelectorAll<HTMLElement>('.catalogue-grid .catalogue-card'));
+    if (cards.length > 0) {
+      await exportCardsToPdf(cards, buildCatalogueSpec().fileName);
       return;
     }
     await exportSpecToPdf(buildCatalogueSpec());
@@ -435,7 +435,7 @@ export function CataloguePage() {
                       <img
                         src={product.photoUrl}
                         alt=""
-                        className="h-9 w-9 shrink-0 rounded border border-slate-200 object-cover"
+                        className="h-9 w-9 shrink-0 rounded border border-slate-200 bg-white object-contain p-0.5"
                       />
                     ) : (
                       <span className="h-9 w-9 shrink-0 rounded border border-dashed border-slate-200" />

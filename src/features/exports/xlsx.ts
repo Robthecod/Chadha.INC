@@ -93,9 +93,14 @@ export async function exportSpecToXlsx(spec: ExportSpec): Promise<void> {
       const image = images[index];
       if (!image) return;
       const imageId = workbook.addImage({ base64: image.base64, extension: image.extension });
+      // Fit the photo inside a 56 px square and keep its own shape.
+      const scale = Math.min(56 / Math.max(1, image.width), 56 / Math.max(1, image.height));
       sheet.addImage(imageId, {
         tl: { col: spec.photoColumn as number, row: entry.row },
-        ext: { width: 56, height: 56 },
+        ext: {
+          width: Math.max(1, Math.round(image.width * scale)),
+          height: Math.max(1, Math.round(image.height * scale)),
+        },
         editAs: 'oneCell',
       });
     });

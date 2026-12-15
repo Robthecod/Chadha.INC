@@ -24,8 +24,12 @@ export async function exportSpecToDocx(spec: ExportSpec): Promise<void> {
       ? await loadRowImages(spec.rowPhotos ?? [])
       : [];
 
-  const photoCell = (image: ExportImage) =>
-    new TableCell({
+  const photoCell = (image: ExportImage) => {
+    // Fit the photo inside a 64 px square and keep its own shape.
+    const scale = Math.min(64 / Math.max(1, image.width), 64 / Math.max(1, image.height));
+    const width = Math.max(1, Math.round(image.width * scale));
+    const height = Math.max(1, Math.round(image.height * scale));
+    return new TableCell({
       margins: { top: 60, bottom: 60, left: 80, right: 80 },
       children: [
         new Paragraph({
@@ -33,12 +37,13 @@ export async function exportSpecToDocx(spec: ExportSpec): Promise<void> {
             new ImageRun({
               data: image.base64,
               type: image.extension === 'jpeg' ? 'jpg' : 'png',
-              transformation: { width: 64, height: 64 },
+              transformation: { width, height },
             }),
           ],
         }),
       ],
     });
+  };
 
   const cell = (text: string, bold = false, shade?: string) =>
     new TableCell({

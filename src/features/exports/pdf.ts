@@ -126,33 +126,66 @@ export async function exportSpecToPdf(spec: ExportSpec): Promise<void> {
 }
 
 /**
- * Rasterises an on-screen preview (the catalogue) so the PDF matches exactly
- * what the user reviewed, images included.
+ * Draws each catalogue card on its own, in two columns, so a card and its
+ * photo are never sliced across a page edge.
  */
-export async function exportElementToPdf(element: HTMLElement, fileName: string): Promise<void> {
+export async function exportCardsToPdf(cards: HTMLElement[], fileName: string): Promise<void> {
+  if (cards.length === 0) return;
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
     import('html2canvas'),
     import('jspdf'),
   ]);
 
-  const canvas = await html2canvas(element, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 10;
-  const contentWidth = pageWidth - margin * 2;
-  const contentHeight = (canvas.height * contentWidth) / canvas.width;
-  const image = canvas.toDataURL('image/jpeg', 0.92);
+  const gap = 6;
+  const columns = 2;
+  const colWidth = (pageWidth - margin * 2 - gap * (columns - 1)) / columns;
 
-  let remaining = contentHeight;
-  let offset = 0;
-  while (remaining > 0) {
-    doc.addImage(image, 'JPEG', margin, margin - offset, contentWidth, contentHeight);
-    remaining -= pageHeight - margin * 2;
-    offset += pageHeight - margin * 2;
-    if (remaining > 0) doc.addPage();
+  let x = margin;
+  let y = margin;
+  let col = 0;
+  let rowHeight = 0;
+
+  for (const card of cards) {
+    const canvas = await html2canvas(card, {
+      scale: 2,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false,
+    });
+    const ratio = canvas.height / canvas.width;
+    let width = colWidth;
+    let height = colWidth * ratio;
+    if (height > pageHeight - margin * 2) {
+      height = pageHeight - margin * 2;
+      width = height / ratio;
+    }
+
+    if (y + height > pageHeight - margin && y > margin) {
+      doc.addPage();
+      y = margin;
+      x = margin;
+      col = 0;
+      rowHeight = 0;
+    }
+
+    const image = canvas.toDataURL('image/jpeg', 0.92);
+    doc.addImage(image, 'JPEG', x, y, width, height);
+    rowHeight = Math.max(rowHeight, height);
+
+    col += 1;
+    if (col >= columns) {
+      col = 0;
+      x = margin;
+      y += rowHeight + gap;
+      rowHeight = 0;
+    } else {
+      x = margin + colWidth + gap;
+    }
   }
 
-  // Pages after the first are slid up, so the slice continues seamlessly.
   downloadBlob(doc.output('blob'), `${fileName}.pdf`);
 }
