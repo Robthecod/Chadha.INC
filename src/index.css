@@ -265,6 +265,11 @@
     border-color: #3a4143;
   }
 
+  /* Tinted selection keeps a visible edge in dark view. */
+  html.dark .border-accent-500 {
+    border-color: #2d8799;
+  }
+
   html.dark .text-slate-900 {
     color: #eceeed;
   }

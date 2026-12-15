@@ -194,15 +194,15 @@ export function NewTransactionPage() {
                     }}
                     className={
                       type === option.value
-                        ? 'rounded-lg border border-ink-900 bg-ink-900 px-3 py-2.5 text-left text-white '
-                        : 'rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50'
+                        ? 'rounded-xl border border-accent-500 bg-accent-50 px-3 py-2.5 text-left text-slate-900 shadow-sm transition-colors'
+                        : 'rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors hover:border-slate-300 hover:bg-slate-50'
                     }
                   >
                     <p className="text-[13px] font-medium">{option.label}</p>
                     <p
                       className={
                         type === option.value
-                          ? 'mt-0.5 text-[13px] leading-snug text-white/70'
+                          ? 'mt-0.5 text-[13px] leading-snug text-accent-800'
                           : 'mt-0.5 text-[13px] leading-snug text-slate-500'
                       }
                     >
