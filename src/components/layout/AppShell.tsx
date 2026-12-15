@@ -93,10 +93,10 @@ function Brand({ compact = false }: { compact?: boolean }) {
 
 function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <nav className="flex-1 overflow-y-auto px-3 py-5" aria-label="Workspace">
+    <nav className="flex-1 overflow-y-auto px-3 py-4" aria-label="Workspace">
       {navigation.map((group, index) => (
-        <div key={group.label} className={index > 0 ? 'mt-6' : undefined}>
-          <p className="px-3 pb-2 text-[13px] font-normal text-slate-500">{group.label}</p>
+        <div key={group.label} className={index > 0 ? 'mt-5' : undefined}>
+          <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-400">{group.label}</p>
           <ul className="space-y-0.5">
             {group.items.map((item) => {
               const Icon = item.icon;
@@ -108,17 +108,24 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
                     onClick={onNavigate}
                     className={({ isActive }) =>
                       cn(
-                        'flex h-[34px] items-center gap-2.5 rounded-md px-3 text-[14px] transition-colors',
+                        'relative flex h-[38px] items-center gap-2.5 rounded-xl px-3 text-[14px] transition-all duration-150',
                         isActive
-                          ? 'bg-slate-200/90 font-medium text-slate-900'
-                          : 'text-slate-600 hover:bg-slate-200/55 hover:text-slate-900',
+                          ? 'bg-slate-100 font-semibold text-slate-900 shadow-sm'
+                          : 'text-slate-600 hover:translate-x-0.5 hover:bg-slate-50 hover:text-slate-900',
                       )
                     }
                   >
                     {({ isActive }) => (
                       <>
+                        <span
+                          className={cn(
+                            'absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full transition-colors',
+                            isActive ? 'bg-ink-900' : 'bg-transparent',
+                          )}
+                          aria-hidden
+                        />
                         <Icon
-                          className={cn('h-4 w-4 shrink-0', isActive ? 'text-slate-800' : 'text-slate-500')}
+                          className={cn('h-4 w-4 shrink-0', isActive ? 'text-slate-900' : 'text-slate-500')}
                           strokeWidth={1.7}
                         />
                         {item.label}
@@ -146,7 +153,7 @@ function WorkspaceFooter({
   const local = mode === 'local';
 
   return (
-    <div className="border-t border-slate-300/70 px-4 py-4">
+    <div className="border-t border-slate-100 px-4 py-3.5">
       <div className="flex items-center gap-2">
         {local ? (
           <Database className="h-3.5 w-3.5 text-accent-700" strokeWidth={1.8} />
@@ -215,14 +222,16 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-[#eef1f2]">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[228px] flex-col bg-[#eef1f2] lg:flex">
-        <div className="flex h-16 shrink-0 items-center px-5">
-          <Link to="/" aria-label="Chadha INC dashboard">
-            <Brand />
-          </Link>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[244px] flex-col p-3 lg:flex">
+        <div className="flex h-full flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-card">
+          <div className="flex h-[68px] shrink-0 items-center px-5">
+            <Link to="/" aria-label="Chadha INC dashboard">
+              <Brand />
+            </Link>
+          </div>
+          <Navigation />
+          <WorkspaceFooter onSignOut={onSignOut} userEmail={userEmail ?? null} />
         </div>
-        <Navigation />
-        <WorkspaceFooter onSignOut={onSignOut} userEmail={userEmail ?? null} />
       </aside>
 
       {mobileOpen ? (
@@ -232,7 +241,7 @@ export function AppShell({
             onClick={() => setMobileOpen(false)}
             aria-hidden
           />
-          <div className="relative flex h-full w-[280px] flex-col bg-[#eef1f2]">
+          <div className="relative flex h-full w-[280px] flex-col overflow-hidden rounded-r-[26px] border-r border-slate-200 bg-white shadow-pop">
             <div className="flex h-16 items-center justify-between px-5">
               <Brand />
               <button
@@ -250,7 +259,7 @@ export function AppShell({
         </div>
       ) : null}
 
-      <div className="lg:pl-[228px]">
+      <div className="lg:pl-[244px]">
         <header className="sticky top-0 z-20 flex h-12 items-center bg-[#eef1f2] px-4 lg:relative lg:px-6">
           <button
             type="button"

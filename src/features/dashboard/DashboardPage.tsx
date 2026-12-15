@@ -50,12 +50,17 @@ function Metric({
   className?: string;
 }) {
   return (
-    <div className={cn('px-4 py-3.5', className)}>
-      <p className="text-[13px] text-slate-500">{label}</p>
-      <p className="mt-1.5 text-[26px] font-normal leading-none tracking-[-0.02em] text-slate-900 tabular-nums">
+    <div
+      className={cn(
+        'surface p-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-lifted',
+        className,
+      )}
+    >
+      <p className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">{label}</p>
+      <p className="mt-3 text-[32px] font-normal leading-none tracking-[-0.03em] text-slate-900 tabular-nums">
         {value}
       </p>
-      <p className="mt-1.5 text-[13px] leading-4 text-slate-500">{hint}</p>
+      <p className="mt-2.5 text-[13px] leading-4 text-slate-500">{hint}</p>
     </div>
   );
 }
@@ -201,25 +206,15 @@ export function DashboardPage() {
           <LoadingState label="Loading the dashboard…" />
         </Card>
       ) : data ? (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-slate-200 bg-white sm:grid-cols-4">
-            {kpis.map((kpi, index) => (
-              <Metric
-                key={kpi.label}
-                label={kpi.label}
-                value={kpi.value}
-                hint={kpi.hint}
-                className={cn(
-                  index % 2 === 0 && 'border-r border-slate-100',
-                  index < 2 && 'border-b border-slate-100 sm:border-b-0',
-                  index < 3 && 'sm:border-r sm:border-slate-100',
-                )}
-              />
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {kpis.map((kpi) => (
+              <Metric key={kpi.label} label={kpi.label} value={kpi.value} hint={kpi.hint} />
             ))}
           </div>
 
-          <div className="grid gap-3 xl:grid-cols-2">
-            <Card padded={false}>
+          <div className="grid gap-4 xl:grid-cols-12">
+            <Card className="xl:col-span-6" padded={false}>
               <div className="flex items-start justify-between gap-3 px-5 py-4">
                 <div>
                   <div className="flex items-center gap-2">
@@ -278,7 +273,7 @@ export function DashboardPage() {
               </div>
             </Card>
 
-            <Card padded={false}>
+            <Card className="xl:col-span-6" padded={false}>
               <div className="flex items-start justify-between gap-3 px-5 py-4">
                 <div>
                   <div className="flex items-center gap-2">
@@ -338,7 +333,7 @@ export function DashboardPage() {
             </Card>
           </div>
 
-          <div className="grid gap-3 xl:grid-cols-12">
+          <div className="grid gap-4 xl:grid-cols-12">
             <Card className="xl:col-span-4" padded={false}>
               <div className="px-5 py-4">
                 <p className="text-[13px] text-slate-500">Stock on hand</p>

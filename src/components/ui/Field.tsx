@@ -36,7 +36,7 @@ export function Field({
 }
 
 const controlBase =
-  'rounded-xl border border-slate-300 bg-white px-3.5 text-[13px] text-slate-900 shadow-sm transition-all duration-150 placeholder:text-slate-400 hover:border-slate-400 hover:shadow-lifted focus:border-accent-500 focus:outline-none focus:ring-4 focus:ring-accent-500/20 disabled:bg-slate-50 disabled:text-slate-500 disabled:hover:border-slate-300 disabled:hover:shadow-sm';
+  'rounded-2xl border border-slate-300 bg-white px-3.5 text-[13px] text-slate-900 shadow-sm transition-all duration-150 placeholder:text-slate-400 hover:border-slate-400 hover:shadow-lifted focus:border-accent-500 focus:outline-none focus:ring-4 focus:ring-accent-500/20 disabled:bg-slate-50 disabled:text-slate-500 disabled:hover:border-slate-300 disabled:hover:shadow-sm';
 
 /**
  * A control fills its container unless the caller sets a width. Plain class

@@ -18,8 +18,8 @@ const variants: Record<Variant, string> = {
 };
 
 const sizes: Record<Size, string> = {
-  sm: 'h-9 px-3.5 text-[13px] gap-1.5 rounded-lg',
-  md: 'h-10 px-4 text-[13px] gap-2 rounded-xl',
+  sm: 'h-9 px-3.5 text-[13px] gap-1.5 rounded-xl',
+  md: 'h-10 px-5 text-[13px] gap-2 rounded-2xl',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -45,7 +45,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-xl font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-500/20 hover:-translate-y-0.5 active:translate-y-0 active:shadow-pressed disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none',
+        'inline-flex select-none items-center justify-center whitespace-nowrap rounded-2xl font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-accent-500/20 hover:-translate-y-0.5 active:translate-y-0 active:shadow-pressed disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:shadow-none',
         variants[variant],
         sizes[size],
         className,
